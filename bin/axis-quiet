@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+agent_label=local.axis-quiet
+agent_domain="gui/$(id -u)"
+agent_plist="$HOME/Library/LaunchAgents/$agent_label.plist"
+case "${1:-status}" in
+  pause)
+    if launchctl print "$agent_domain/$agent_label" >/dev/null 2>&1; then
+      launchctl bootout "$agent_domain/$agent_label"
+    fi
+    echo 'Axis Quiet paused. You can open Axis normally. Run axis-quiet resume to enable it again.'
+    ;;
+  resume)
+    if ! launchctl print "$agent_domain/$agent_label" >/dev/null 2>&1; then
+      launchctl bootstrap "$agent_domain" "$agent_plist"
+    fi
+    echo 'Axis Quiet enabled.'
+    ;;
+  status)
+    if launchctl print "$agent_domain/$agent_label" >/dev/null 2>&1; then
+      echo 'Axis Quiet enabled.'
+    else
+      echo 'Axis Quiet paused.'
+    fi
+    ;;
+  *) echo 'Usage: axis-quiet [status|pause|resume]' >&2; exit 2 ;;
+esac
