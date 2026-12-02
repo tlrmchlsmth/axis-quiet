@@ -1,8 +1,8 @@
 # Axis Quiet
 
-A small macOS helper that hides the Axis/Atmos Agent window when it becomes
-visible or activates while the Axis VPN is connected. It uses the macOS
-Hide App action, the same action as Command-H.
+A small macOS helper that closes the Axis/Atmos Agent window when it opens
+or activates while the Axis VPN is connected. It presses the same red close
+button you would click in the top-left corner.
 
 The helper reacts to macOS notifications after the window appears, so a brief
 flash is still possible. You can open Axis normally while the VPN is
@@ -11,8 +11,8 @@ inspect the client while the VPN is connected.
 
 ## Install
 
-Requires macOS and the Swift compiler from Apple's Command Line Tools or Xcode.
-No additional packages or Accessibility permission are required.
+Requires macOS, the Swift compiler from Apple's Command Line Tools or Xcode,
+and macOS Accessibility permission for the helper.
 
 ```sh
 make build
@@ -24,6 +24,11 @@ and source under `~/Library/Application Support/AxisQuiet`, the control command
 under `~/.local/bin`, and a login agent at
 `~/Library/LaunchAgents/local.axis-quiet.plist`. It enables the helper immediately
 and at subsequent graphical logins. Add `~/.local/bin` to PATH if needed.
+
+Enable `axis-quietd` in **System Settings → Privacy & Security → Accessibility**.
+If it is missing from the list, use the add button and select
+`~/Library/Application Support/AxisQuiet/axis-quietd`. After granting access,
+run `axis-quiet pause` and `axis-quiet resume` to restart the helper.
 
 ## Control
 
@@ -49,19 +54,21 @@ and login agent. It leaves logs and any previous-version backups in place.
 
 ## How it works
 
-`Sources/main.swift` uses `NSWorkspace` visibility and activation notifications
-and `NSRunningApplication.hide()` for bundle ID `com.axissecurity.client.ui`.
-It retries after 10, 40, and 120 milliseconds to handle delayed focus requests.
+`Sources/main.swift` uses workspace and Accessibility notifications to detect
+when the Axis UI starts, activates, unhides, or creates a window. It presses
+the window's Accessibility close button for bundle ID `com.axissecurity.client.ui`.
+It retries after 10, 40, and 120 milliseconds to handle delayed window creation.
 Each attempt checks whether macOS reports the enabled VPN service named `axis`
 as connected.
 
 Updates to Axis could change its bundle ID or behavior. No zero-flash guarantee
 is possible with this external notification-based approach.
 
-For a manual check, pause the installed helper and run `.build/axis-quietd --test`.
-The test briefly activates the running Axis UI and checks its hidden and focus
-state at 50 and 500 milliseconds. It expects a hidden window when the VPN is
-connected and a visible window otherwise.
+To check the installed helper, open the Axis window while connected and confirm
+that it closes, then open it while disconnected and confirm that it stays open.
+For a command-line check, pause the helper, open the main Axis window, and run
+`.build/axis-quietd --test` from a terminal with Accessibility access. The test
+checks whether the original windows are still present after 500 milliseconds.
 
 ## Development
 
