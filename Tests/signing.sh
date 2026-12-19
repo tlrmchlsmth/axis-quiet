@@ -23,4 +23,10 @@ if sh scripts/sign-helper.sh "$work/second" "$work/first" "$work/missing.keychai
     echo "Unexpectedly signed an upgrade with a missing keychain." >&2
     exit 1
 fi
+cp "$work/first" "$work/invalid"
+printf 'bad' >> "$work/invalid"
+if sh scripts/sign-helper.sh "$work/second" "$work/invalid" "$keychain"; then
+    echo "Unexpectedly accepted an invalid previous signature." >&2
+    exit 1
+fi
 echo "Signing checks passed"

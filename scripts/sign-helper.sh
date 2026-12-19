@@ -23,6 +23,7 @@ identity() {
 
 previous=""
 if [ -f "$installed" ]; then
+    codesign --verify --strict "$installed" || fail "Invalid installed signature."
     previous=$(codesign -d -r- "$installed" 2>&1 | sed -n 's/^designated => //p')
     if [ -z "$previous" ]; then
         # Ad-hoc builds have an implicit per-build cdhash requirement.
@@ -53,11 +54,11 @@ basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=critical,codeSigning
 CONFIG
+    project=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
     openssl req -config "$tmp/config" -new -x509 -newkey rsa:2048 -nodes -sha256 \
-        -days 3650 -keyout "$tmp/key" -out "$tmp/cert"
-    openssl rsa -in "$tmp/key" -outform der -out "$tmp/key.der"
-    # Non-exportable once imported. Require Keychain consent to use the key.
-    security import "$tmp/key.der" -k "$keychain" -t priv -f openssl -x -T ""
+        -days 3650 -keyout /dev/stdout -out "$tmp/cert" |
+        openssl rsa -outform der |
+        "$project/.build/import-key" "$keychain"
     security import "$tmp/cert" -k "$keychain"
     rm -rf "$tmp"
     trap - EXIT HUP INT TERM
@@ -68,9 +69,13 @@ case "$id" in
 esac
 [ "${#id}" -eq 40 ] || fail "Missing Axis Quiet signing identity in Keychain."
 echo "Approve the codesign request in Keychain if prompted."
-codesign --force --keychain "$keychain" --sign "$id" --identifier "$identifier" "$helper"
+codesign --force --options runtime --keychain "$keychain" --sign "$id" --identifier "$identifier" "$helper"
 codesign --verify --strict -R="identifier \"$identifier\" and certificate leaf = H\"$id\"" "$helper"
 if [ -n "$previous" ]; then
     codesign --verify --strict -R="$previous" "$helper" ||
         fail "The new helper does not match the installed signing identity."
 fi
+codesign -dv "$helper" 2>&1 | grep -Eq 'flags=0x10000\(runtime\)' ||
+    fail "Expected Hardened Runtime."
+entitlements=$(codesign -d --entitlements - "$helper" 2>/dev/null)
+[ -z "$entitlements" ] || fail "Unexpected helper entitlements."

@@ -1,15 +1,15 @@
 # Axis Quiet
 
 A small macOS helper that closes the Axis/Atmos Agent window when it opens
-or activates while the Axis VPN is connected. It presses the same red close
-button you would click in the top-left corner.
+or activates while the Axis VPN is connected. It only targets a single standard,
+nonmodal main window and presses the same red close button you would click in the top-left corner.
 
 The helper reacts to macOS notifications after the window appears, so a brief
 flash is still possible. You can open Axis normally while the VPN is
 disconnected, connecting, or its status is unavailable. To inspect the client while connected,
 choose **Open Axis for 5 Minutes** from the Axis Quiet menu bar icon. This
 pauses auto-close before opening Axis and resumes it automatically. If the
-VPN is still connected, any open Axis windows will close when the pause ends.
+VPN is still connected, an eligible main window will close when the pause ends.
 
 ## Install
 
@@ -38,7 +38,8 @@ This one-time step associates Accessibility access with the signed helper.
 
 On first install, the installer creates a self-signed **Axis Quiet Local
 Signing** identity in your default user keychain. It imports the private key
-as non-exportable and leaves system trust settings alone. When Keychain asks
+as non-exportable through an in-memory pipe and leaves system trust settings alone.
+The installer enables Hardened Runtime and rejects unexpected entitlements. When Keychain asks
 whether `codesign` can use the key, choose **Allow** for the install you
 started. Only install source you trust.
 
@@ -47,6 +48,8 @@ the same certificate and identifier and checks it against the previous
 signature before stopping the agent. This lets macOS recognize updates even
 when the executable changes. Keep the original key in your keychain.
 If it is unavailable, the installer stops before replacing the signed helper.
+The signing identity can preserve Accessibility permission across updates.
+Review changes before upgrading and avoid granting permanent Keychain approval.
 Development builds from `make check` do not use this identity.
 
 ## Control
@@ -83,7 +86,10 @@ Logs are in `~/Library/Application Support/AxisQuiet/helper.log` and
 Uninstall removes the helper's executable, installed source, control command,
 and login agent. It leaves logs, previous-version backups, and the signing
 identity in place for reinstalling. To retire the identity permanently,
-remove **Axis Quiet Local Signing** and its key in Keychain Access.
+remove **Axis Quiet Local Signing** and its key in Keychain Access. Also remove
+`axis-quietd` in System Settings → Privacy & Security → Accessibility. Review
+and delete retained backups and logs under `~/Library/Application Support/AxisQuiet`
+if no longer needed. Pausing the agent does not revoke permission.
 
 ## How it works
 
@@ -92,10 +98,20 @@ when the Axis UI starts, activates, unhides, or creates a window. It presses
 the window's Accessibility close button for bundle ID `com.axissecurity.client.ui`.
 It retries after 10, 40, and 120 milliseconds to handle delayed window creation.
 Each attempt checks the pause, Accessibility permission, and whether macOS
-reports the enabled VPN service named `axis` as connected. A three-second
+reports exactly one enabled VPN named `axis`, with provider
+`com.axissecurity.client`, as connected. A three-second
 timer also checks for connection changes so the sign-in window can close
-after connecting even if Axis never reactivates. All closeable Axis windows,
-including dialogs, may be affected.
+after connecting even if Axis never reactivates. The helper verifies the UI process against Axis Developer ID team
+`H8P3P53Q9W`. It skips multiple windows, nonstandard windows, modal dialogs,
+direct child sheets and missing required Accessibility metadata. An alert drawn
+inside a normal web view may still look like the main window. Pause before
+signing in or troubleshooting. Accessibility itself grants broad control over
+other apps. These checks are implemented by the helper.
+
+The menu activates a verified running UI or checks the signature of the
+launcher in `/Applications/Axis Security` before opening it. If verification
+fails, it pauses so you can open Axis manually. Activating a running app may
+not recreate a closed window.
 
 Updates to Axis could change its bundle ID or behavior. No zero-flash guarantee
 is possible with this external notification-based approach.
@@ -112,8 +128,8 @@ checks whether the original windows are still present after 500 milliseconds.
 make check
 ```
 
-This compiles the helper, tests the pause logic, type-checks the plist generator, and checks shell
-syntax without changing the running installation.
+This compiles the helper and key importer, tests the pause, window, identity
+and VPN checks, type-checks the plist generator, and checks shell syntax without changing the running installation.
 
 For an optional signing integration test, run `sh Tests/signing.sh`. It
 creates a temporary keychain, signs two different binaries, checks that

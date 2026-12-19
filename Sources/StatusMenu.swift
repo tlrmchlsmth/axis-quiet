@@ -88,21 +88,23 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func openAxis() {
-        let workspace = NSWorkspace.shared
-        let launcherID = "com.axissecurity.client"
-        let installed = Bundle(path: "/Applications/Axis Security/Axis Security Client.app")
-        let fallback = installed?.bundleIdentifier == launcherID ? installed?.bundleURL : nil
-        guard let url = workspace.urlForApplication(withBundleIdentifier: launcherID)
-            ?? fallback
-            ?? NSRunningApplication.runningApplications(withBundleIdentifier: axisID).first?.bundleURL
-            ?? workspace.urlForApplication(withBundleIdentifier: axisID) else {
-            failedToOpen()
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: axisID)
+            .first(where: AxisTrust.validUI) {
+            pause()
+            if !running.activate(options: [.activateAllWindows]) { failedToOpen() }
+            return
+        }
+        let url = AxisTrust.launcherURL
+        guard AxisTrust.validBundle(url, identifier: AxisTrust.launcher) else {
+            pause()
+            errorMessage = "Paused. Can’t verify Axis launcher. Open manually."
+            NSSound.beep()
             return
         }
         let previous = mode
         pause()
         let deadline = mode.resumeAt
-        workspace.openApplication(at: url, configuration: .init()) { _, error in
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
             guard error != nil else { return }
             DispatchQueue.main.async {
                 guard mode.resumeAt == deadline else { return }

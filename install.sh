@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ "$(uname -s)" != Darwin ]; then
     echo 'Axis Quiet requires macOS.' >&2

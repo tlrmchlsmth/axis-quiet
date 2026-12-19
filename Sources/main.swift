@@ -3,7 +3,7 @@ import ApplicationServices
 import Foundation
 import SystemConfiguration
 
-let axisID = "com.axissecurity.client.ui"
+let axisID = AxisTrust.ui
 let isTesting = CommandLine.arguments.contains("--test")
 var mode = QuietMode()
 let app = NSApplication.shared
@@ -12,13 +12,20 @@ app.setActivationPolicy(.accessory)
 func axisVPNIsConnected() -> Bool {
     guard let preferences = SCPreferencesCreate(nil, "AxisQuiet" as CFString, nil),
           let networkSet = SCNetworkSetCopyCurrent(preferences),
-          let services = SCNetworkSetCopyServices(networkSet) as? [SCNetworkService],
-          let service = services.first(where: {
-              SCNetworkServiceGetEnabled($0)
-                  && SCNetworkServiceGetName($0) as String? == "axis"
-                  && SCNetworkServiceGetInterface($0)
-                      .flatMap(SCNetworkInterfaceGetInterfaceType) as String? == "VPN"
-          }),
+          let services = SCNetworkSetCopyServices(networkSet) as? [SCNetworkService] else { return false }
+    let matching = services.filter {
+        SCNetworkServiceGetEnabled($0)
+            && SCNetworkServiceGetName($0) as String? == "axis"
+            && SCNetworkServiceGetInterface($0)
+                .flatMap(SCNetworkInterfaceGetInterfaceType) as String? == "VPN"
+    }
+    let providers: [String?] = matching.map { service in
+        guard let id = SCNetworkServiceGetServiceID(service) else { return nil }
+        let path = "/NetworkServices/\(id)/Interface" as CFString
+        let fields = SCPreferencesPathGetValue(preferences, path) as? [String: Any]
+        return fields?["SubType"] as? String
+    }
+    guard ClosePolicy.acceptsVPN(providers: providers), let service = matching.first,
           let serviceID = SCNetworkServiceGetServiceID(service),
           let connection = SCNetworkConnectionCreateWithServiceID(nil, serviceID, nil, nil)
     else { return false }
@@ -26,33 +33,51 @@ func axisVPNIsConnected() -> Bool {
     return SCNetworkConnectionGetStatus(connection) == .connected
 }
 
+func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success
+    else { return nil }
+    return value
+}
+
+func element(_ parent: AXUIElement, _ key: String, pid: pid_t) -> AXUIElement? {
+    guard let value = attribute(parent, key), CFGetTypeID(value) == AXUIElementGetTypeID()
+    else { return nil }
+    let result = value as! AXUIElement
+    var owner: pid_t = 0
+    guard AXUIElementGetPid(result, &owner) == .success, owner == pid else { return nil }
+    return result
+}
+
 func axisWindows(_ candidate: NSRunningApplication) -> [AXUIElement]? {
     if candidate.isTerminated { return [] }
-
-    let application = AXUIElementCreateApplication(candidate.processIdentifier)
-    var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value)
-        == .success else { return nil }
-    return value as? [AXUIElement]
+    guard AxisTrust.validUI(candidate) else { return nil }
+    let app = AXUIElementCreateApplication(candidate.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.3)
+    return attribute(app, kAXWindowsAttribute) as? [AXUIElement]
 }
 
 @discardableResult
 func closeAxisWindows(_ candidate: NSRunningApplication) -> Bool {
-    guard candidate.bundleIdentifier == axisID, !candidate.isTerminated,
-          mode.allowsClosing(at: Date(), trusted: AXIsProcessTrusted(), connected: axisVPNIsConnected()),
-          let windows = axisWindows(candidate) else { return false }
-
-    var didPressClose = false
-    for window in windows {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &value)
-            == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { continue }
-        let button = value as! AXUIElement
-        if AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
-            didPressClose = true
-        }
-    }
-    return didPressClose
+    guard mode.allowsClosing(at: Date(), trusted: AXIsProcessTrusted(), connected: axisVPNIsConnected()),
+          let windows = axisWindows(candidate), windows.count == 1 else { return false }
+    let pid = candidate.processIdentifier
+    let app = AXUIElementCreateApplication(pid)
+    guard let window = element(app, kAXMainWindowAttribute, pid: pid),
+          ClosePolicy.acceptsWindow(
+              count: windows.count, isMain: CFEqual(window, windows[0]),
+              role: attribute(window, kAXRoleAttribute) as? String,
+              subrole: attribute(window, kAXSubroleAttribute) as? String,
+              modal: attribute(window, kAXModalAttribute) as? Bool,
+              childRoles: (attribute(window, kAXChildrenAttribute) as? [AXUIElement])?.map {
+                  attribute($0, kAXRoleAttribute) as? String
+              }),
+          let button = element(window, kAXCloseButtonAttribute, pid: pid),
+          attribute(button, kAXRoleAttribute) as? String == kAXButtonRole,
+          attribute(button, kAXSubroleAttribute) as? String == kAXCloseButtonSubrole,
+          attribute(button, kAXEnabledAttribute) as? Bool == true,
+          AxisTrust.validUI(candidate), axisVPNIsConnected() else { return false }
+    return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
 }
 
 func closeAxisWindowsWithRetries(_ candidate: NSRunningApplication) {
@@ -66,7 +91,7 @@ var windowObservers: [pid_t: AXObserver] = [:]
 
 func watchForNewWindows(_ candidate: NSRunningApplication) {
     let pid = candidate.processIdentifier
-    guard windowObservers[pid] == nil, !candidate.isTerminated, AXIsProcessTrusted() else { return }
+    guard windowObservers[pid] == nil, AXIsProcessTrusted(), AxisTrust.validUI(candidate) else { return }
 
     var observer: AXObserver?
     guard AXObserverCreate(pid, { _, window, _, _ in
