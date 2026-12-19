@@ -6,6 +6,20 @@ exec 8>"$state.lock" 9>"$state.clients"
 
 # Serialize window changes. A shared lock lasts for the whole connection,
 # including when the SSH login prompt and menu viewer overlap.
+minimize() {
+    flock 8
+    flock -u 9
+    flock -n -x 9 || return 0
+    while read -r window; do
+        if xdotool windowminimize "$window" >/dev/null; then
+            grep -Fxq "$window" "$state" 2>/dev/null || echo "$window" >> "$state"
+        fi
+    done < <(xdotool search --onlyvisible --class '^Axis Client$')
+}
+if [[ ${1:-} == --minimize ]]; then
+    minimize
+    exit 0
+fi
 flock 8
 flock -s 9
 if [[ -s "$state" ]]; then
@@ -19,15 +33,5 @@ if [[ -s "$state" ]]; then
 fi
 flock -u 8
 
-minimize() {
-    flock 8
-    flock -u 9
-    flock -n -x 9 || return 0
-    while read -r window; do
-        if xdotool windowminimize "$window" >/dev/null; then
-            echo "$window" >> "$state"
-        fi
-    done < <(xdotool search --onlyvisible --class '^Axis Client$')
-}
 trap minimize EXIT
 socat STDIO 'EXEC:setpriv --pdeathsig TERM x11vnc -inetd -q -nopw -noxdamage -nosel' 8>&- 9>&-
