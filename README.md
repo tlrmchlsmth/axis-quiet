@@ -1,20 +1,22 @@
 # Axis Quiet
 
-A small macOS helper that hides the Axis/Atmos Agent window when it becomes
-visible or activates. It leaves the VPN client, connection, and signed
-application files alone.
+A small macOS helper that closes the Axis/Atmos Agent window when it opens
+or activates while the Axis VPN is connected. It presses the same red close
+button you would click in the top-left corner.
 
 The helper reacts to macOS notifications after the window appears, so a brief
-flash is still possible. It also hides the window when you deliberately open
-Axis. Pause the helper when you need to sign in or inspect the client.
+flash is still possible. You can open Axis normally while the VPN is
+disconnected, connecting, or its status is unavailable. To inspect the client while connected,
+choose **Open Axis for 5 Minutes** from the Axis Quiet menu bar icon. This
+pauses auto-close before opening Axis and resumes it automatically. If the
+VPN is still connected, any open Axis windows will close when the pause ends.
 
 ## Install
 
-Requires macOS and the Swift compiler from Apple's Command Line Tools or Xcode.
-No additional packages or Accessibility permission are required.
+Requires macOS, the Swift compiler from Apple's Command Line Tools or Xcode,
+and macOS Accessibility permission for the helper.
 
 ```sh
-make build
 ./install.sh
 ```
 
@@ -24,7 +26,42 @@ under `~/.local/bin`, and a login agent at
 `~/Library/LaunchAgents/local.axis-quiet.plist`. It enables the helper immediately
 and at subsequent graphical logins. Add `~/.local/bin` to PATH if needed.
 
+Click the circle with an exclamation mark in the menu bar and choose
+**Open Accessibility Settings…**. Enable `axis-quietd`. If it isn't listed,
+choose **Show Helper in Finder** and drag the highlighted file into the
+Accessibility list. Axis Quiet checks for permission every few seconds.
+If you upgraded from an ad-hoc build and the switch is already on, remove
+the old entry with the minus button and add the installed helper again.
+This one-time step associates Accessibility access with the signed helper.
+
+### Signing and updates
+
+On first install, the installer creates a self-signed **Axis Quiet Local
+Signing** identity in your default user keychain. It imports the private key
+as non-exportable and leaves system trust settings alone. When Keychain asks
+whether `codesign` can use the key, choose **Allow** for the install you
+started. Only install source you trust.
+
+Rerun `./install.sh` to update. The installer signs the staged binary with
+the same certificate and identifier and checks it against the previous
+signature before stopping the agent. This lets macOS recognize updates even
+when the executable changes. Keep the original key in your keychain.
+If it is unavailable, the installer stops before replacing the signed helper.
+Development builds from `make check` do not use this identity.
+
 ## Control
+
+Click the Axis Quiet menu bar icon to see the current status. A crossed-out
+hammer and sickle means auto-close is active. A plain window means the helper
+is waiting for the VPN. A pause icon shows when auto-close is suspended.
+
+- **Open Axis for 5 Minutes** starts a fresh five-minute pause and opens the client.
+- **Pause for 5 Minutes** leaves the client as it is.
+- **Resume Auto-Close** ends the pause early.
+
+For a longer pause, use Terminal. These commands control the entire login
+agent, so the menu bar icon disappears while it is stopped. The command-line
+status reports whether the agent is loaded, including during a timed pause.
 
 ```sh
 axis-quiet status
@@ -44,21 +81,30 @@ Logs are in `~/Library/Application Support/AxisQuiet/helper.log` and
 ```
 
 Uninstall removes the helper's executable, installed source, control command,
-and login agent. It leaves logs and any previous-version backups in place.
+and login agent. It leaves logs, previous-version backups, and the signing
+identity in place for reinstalling. To retire the identity permanently,
+remove **Axis Quiet Local Signing** and its key in Keychain Access.
 
 ## How it works
 
-`Sources/main.swift` uses `NSWorkspace` visibility and activation notifications
-and `NSRunningApplication.hide()` for bundle ID `com.axissecurity.client.ui`.
-It retries after 10, 40, and 120 milliseconds to handle delayed focus requests.
-It does not terminate Axis or suppress other applications.
+`Sources/main.swift` uses workspace and Accessibility notifications to detect
+when the Axis UI starts, activates, unhides, or creates a window. It presses
+the window's Accessibility close button for bundle ID `com.axissecurity.client.ui`.
+It retries after 10, 40, and 120 milliseconds to handle delayed window creation.
+Each attempt checks the pause, Accessibility permission, and whether macOS
+reports the enabled VPN service named `axis` as connected. A three-second
+timer also checks for connection changes so the sign-in window can close
+after connecting even if Axis never reactivates. All closeable Axis windows,
+including dialogs, may be affected.
 
 Updates to Axis could change its bundle ID or behavior. No zero-flash guarantee
 is possible with this external notification-based approach.
 
-For a manual check, `.build/axis-quietd --test` briefly activates the running Axis
-UI, checks its hidden/focus state at 50 and 500 milliseconds, and exits. This is
-an interactive test and can cause a visible flash. It is not part of installation.
+To check the installed helper, open the Axis window while connected and confirm
+that it closes, then open it while disconnected and confirm that it stays open.
+For a command-line check, pause the helper, open the main Axis window, and run
+`.build/axis-quietd --test` from a terminal with Accessibility access. The test
+checks whether the original windows are still present after 500 milliseconds.
 
 ## Development
 
@@ -66,5 +112,10 @@ an interactive test and can cause a visible flash. It is not part of installatio
 make check
 ```
 
-This compiles the helper, type-checks the plist generator, and checks shell
+This compiles the helper, tests the pause logic, type-checks the plist generator, and checks shell
 syntax without changing the running installation.
+
+For an optional signing integration test, run `sh Tests/signing.sh`. It
+creates a temporary keychain, signs two different binaries, checks that
+their signing requirements match, and removes the test keychain. Approve
+the test key requests when prompted.
