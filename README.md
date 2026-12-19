@@ -34,8 +34,8 @@ After an upgrade, macOS may ask you to grant access again.
 
 ## Control
 
-Click the Axis Quiet menu bar icon to see the current status. A window with
-a minus sign means auto-close is active. A plain window means the helper
+Click the Axis Quiet menu bar icon to see the current status. A crossed-out
+hammer and sickle means auto-close is active. A plain window means the helper
 is waiting for the VPN. A pause icon shows when auto-close is suspended.
 
 - **Open Axis for 5 Minutes** starts a fresh five-minute pause and opens the client.

@@ -24,7 +24,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             symbol = "exclamationmark.circle"
             status = "Accessibility access needed"
         } else if connected {
-            symbol = "rectangle.badge.minus"
+            symbol = "quiet"
             status = "VPN connected · Auto-close on"
         } else {
             symbol = "macwindow"
@@ -32,7 +32,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         let label = "Axis Quiet — " + status
         if symbol != lastSymbol {
-            let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "Axis Quiet")
+            let icon = symbol == "quiet" ? NSImage.quietIcon()
+                : NSImage(systemSymbolName: symbol, accessibilityDescription: "Axis Quiet")
             icon?.isTemplate = true
             item.button?.image = icon
             item.button?.title = icon == nil ? "AQ" : ""
