@@ -4,31 +4,83 @@ PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 dir="$HOME/Library/Application Support/AxisVM"
 export CONTAINERS_CONF_OVERRIDE="$dir/containers.conf"
+idle="$dir/idle-since"
 axis_container() { podman --connection axis-pod-root "$@"; }
 running() { [ "$(podman machine inspect axis-pod --format '{{.State}}' 2>/dev/null)" = running ]; }
+
+# Connections invalidate the idle interval before entering the guest. If a
+# shutdown already won the race, the bridge waits and takes its cold path.
+lock() {
+    exec 9>>"$dir/idle.lock"
+    /usr/bin/lockf 9
+}
+activity() {
+    lock
+    rm -f "$idle"
+    exec 9>&-
+}
+stop() {
+    axis_container stop --time 15 axis-tunnel
+    podman machine stop axis-pod
+}
+status() {
+    # Both SSH (including SOCKS) and the viewer use a foreground socat.
+    # A quiet interactive shell stays busy regardless of its traffic.
+    axis_container exec axis-tunnel bash -c '
+        set -eu
+        pgrep -x agentd >/dev/null && pgrep -x atmos-agent >/dev/null || exit 1
+        links=$(ip tuntap show)
+        if [[ "$links" == *": tun"* ]]; then echo "Tunnel present"
+        else echo "Agent running"; fi
+        if pgrep -x socat >/dev/null; then echo busy
+        elif [[ $? != 1 ]]; then exit 1; fi
+    ' 2>/dev/null
+}
+monitor() {
+    local snapshot since now
+    if ! running; then rm -f "$idle"; state=Stopped; return; fi
+    if ! snapshot=$(status); then rm -f "$idle"; state='Agent offline'; return; fi
+    state="${snapshot%%$'\n'*}"
+    if [[ "$snapshot" == *$'\nbusy' ]]; then rm -f "$idle"; return; fi
+    if [[ ! -f "$idle" ]]; then touch "$idle"; return; fi
+    since=$(stat -f %m "$idle" 2>/dev/null) || return 0
+    now=$(date +%s)
+    if (( now < since || now - since < 900 )); then return; fi
+
+    # Recheck after acquiring the lock. Fail closed on any probe error.
+    lock
+    [[ -f "$idle" ]] || return 0
+    if [[ "$(stat -f %m "$idle")" != "$since" ]] ||
+       ! snapshot=$(status) || [[ "$snapshot" == *$'\nbusy' ]]; then
+        rm -f "$idle"
+        return
+    fi
+    rm -f "$idle"
+    stop >/dev/null
+    state=Stopped
+}
 case "$1" in
+    minimize)
+        axis_container exec --user axis -e DISPLAY=:1 axis-tunnel bash -c \
+            "$(cat "$dir/display-session")" display-session --minimize
+        ;;
+    activity) activity ;;
+    monitor) monitor; echo "$state" ;;
     start)
-        running || podman machine start --no-info axis-pod
+        lock
+        rm -f "$idle"
+        running || podman machine start --no-info axis-pod 9>&-
         if [ "$(axis_container inspect --format '{{.State.Running}}' axis-tunnel)" != true ]; then
             axis_container start axis-tunnel
         fi
         ;;
     stop)
-        if running; then
-            axis_container stop --time 15 axis-tunnel
-            podman machine stop axis-pod
-        fi
+        if running; then stop; fi
         ;;
     status)
-        if ! running; then echo 'Stopped'; exit 0; fi
-        axis_container exec axis-tunnel sh -c '
-            if ! pgrep -x agentd >/dev/null || ! pgrep -x atmos-agent >/dev/null; then
-                echo "Agent offline"
-            elif ip tuntap show | grep -q ": tun"; then
-                echo "Tunnel present"
-            else
-                echo "Agent running"
-            fi' 2>/dev/null || echo 'Agent offline'
+        if ! running; then echo Stopped
+        elif result=$(status); then echo "${result%%$'\n'*}"
+        else echo 'Agent offline'; fi
         ;;
     *) exit 2 ;;
 esac

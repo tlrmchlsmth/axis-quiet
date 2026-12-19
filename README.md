@@ -27,7 +27,9 @@ and browser profile. Add `~/.local/bin` to your PATH to use `axis`.
 
 Add these blocks before any matching defaults in `~/.ssh/config`. Replace
 the example aliases, address, username and identity with your existing SSH
-settings. Use a numeric address for the route-based startup optimization.
+settings. Upgrades refresh the stock jump config. If you customized it,
+use `ProxyCommand ~/.local/bin/axis transport` in the `Host axis-pod` block
+to count short connections between idle checks.
 
 ```sshconfig
 Include ~/.ssh/axis_pod.conf
@@ -60,14 +62,21 @@ last viewer closes, the guest minimizes the Axis window to reduce idle CPU.
 Opening the viewer restores windows it minimized. Choose
 **Shut Down Axis** to release the guest memory.
 
-For routine use, run `ssh work-host`. The SSH proxy starts the guest when
-needed. For a numeric destination routed through the guest Atmos interface,
-it connects immediately without a second SSH banner probe. Otherwise it
-checks for the destination SSH banner from inside the container.
-If the destination is unavailable and no tunnel is present, it opens the
-existing private desktop for sign-in. It retries until the destination
-responds or you cancel. A network outage can also trigger this prompt.
-Your organization controls authentication, MFA and session expiry.
+The menu checks once a minute. After 15 minutes without an open SSH
+connection, SOCKS proxy or viewer, it shuts down the dedicated VM. Even a
+quiet SSH shell keeps the VM awake. Other workloads inside this dedicated
+machine are outside the idle check. Keep them on a separate machine.
+
+Run `ssh work-host` to wake the VM automatically. The menu starts the guest
+independently of the terminal, gives the saved session time to reconnect
+and opens the viewer if sign-in is needed. Allow time for startup when
+configuring SSH timeouts. Your organization controls session expiry and MFA.
+
+The automatic bridge checks that Linux routes the destination IPv4 address
+through `atmos` before connecting. For hostnames it uses the first IPv4
+address resolved inside the guest. If the tunnel exists but the route
+doesn't appear, the connection fails. This check applies at connection
+time only. The manual jump and SOCKS paths follow normal guest routing.
 
 The viewer uses a bundled noVNC client and a private socket pair over
 Podman's authenticated exec channel. It opens no VNC listening port, needs
@@ -127,6 +136,6 @@ cluster separately after login. If the agent cannot start, inspect
 logs. Treat any logs collected during authentication as private.
 
 Run `make check` to build both Mac executables and test shell syntax, SSH
-bridging and both uninstall modes in isolation. With the guest running, use `Container/test-display.sh` for overlapping
+bridging, idle shutdown and both uninstall modes in isolation. With the guest running, use `Container/test-display.sh` for overlapping
 viewer sessions with simulated windows and `Container/test-paste.sh` for
 Command-V into an isolated GTK password field after building the viewer.

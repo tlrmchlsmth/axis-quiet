@@ -8,6 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 export PATH="$work:$PATH"
+export DISPLAY=":test-$$"
 cat > xdotool <<'MOCK'
 #!/bin/bash
 case "$1" in
@@ -29,6 +30,8 @@ bash -c "$1" <input 3>&- >first &
 pid=$!
 for i in {1..50}; do [[ -s first ]] && break; sleep .1; done
 [[ -s first ]]
+bash -c "$1" display-session --minimize </dev/null 3>&-
+[[ ! -e minimized ]]
 bash -c "$1" </dev/null 3>&- >second
 [[ ! -e minimized ]]
 exec 3>&-

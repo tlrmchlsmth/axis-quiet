@@ -11,6 +11,15 @@ final class Menu: NSObject, NSApplicationDelegate {
     var message: String?
     var viewer: Process?
     var socks: Process?
+    var requests: DispatchSourceFileSystemObject?
+
+    func checkForStart() {
+        let requested = directory.appendingPathComponent("StartContainerOnce")
+        guard !busy, FileManager.default.fileExists(atPath: requested.path) else { return }
+        do { try FileManager.default.removeItem(at: requested) }
+        catch { return }
+        change("start")
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let icon = NSImage.quietIcon()
@@ -22,11 +31,19 @@ final class Menu: NSObject, NSApplicationDelegate {
             try? FileManager.default.removeItem(at: reopen)
             openAxis()
         }
-        let requested = directory.appendingPathComponent("StartContainerOnce")
-        if FileManager.default.fileExists(atPath: requested.path) {
-            try? FileManager.default.removeItem(at: requested)
-            change("start")
-        } else { refresh() }
+        // Let the login agent own the VM so closing the initiating terminal
+        // cannot kill its background processes. Watch before checking the file.
+        let fd = open(directory.path, O_EVTONLY)
+        if fd >= 0 {
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
+                eventMask: .write, queue: .main)
+            source.setEventHandler { [weak self] in self?.checkForStart() }
+            source.setCancelHandler { close(fd) }
+            requests = source
+            source.resume()
+        }
+        checkForStart()
+        refresh()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
             Task { @MainActor in self.refresh() }
         }
@@ -72,7 +89,8 @@ final class Menu: NSObject, NSApplicationDelegate {
     @objc func refresh() {
         guard !busy, !checking else { return }
         checking = true
-        control("status") { ok, result in
+        let command = viewer == nil && socks == nil ? "monitor" : "status"
+        control(command) { ok, result in
             self.checking = false
             guard !self.busy else { return }
             self.state = ok ? result : "Status unavailable"
@@ -87,6 +105,8 @@ final class Menu: NSObject, NSApplicationDelegate {
         render()
         control(command) { ok, _ in
             self.busy = false
+            self.checkForStart()
+            guard !self.busy else { return }
             self.state = ok ? "Checking…" : "Operation failed"
             if !ok { self.message = "See AxisVM/menu-error.log" }
             self.render()
