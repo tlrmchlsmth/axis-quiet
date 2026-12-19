@@ -30,7 +30,24 @@ Click the circle with an exclamation mark in the menu bar and choose
 **Open Accessibility Settings…**. Enable `axis-quietd`. If it isn't listed,
 choose **Show Helper in Finder** and drag the highlighted file into the
 Accessibility list. Axis Quiet checks for permission every few seconds.
-After an upgrade, macOS may ask you to grant access again.
+If you upgraded from an ad-hoc build and the switch is already on, remove
+the old entry with the minus button and add the installed helper again.
+This one-time step associates Accessibility access with the signed helper.
+
+### Signing and updates
+
+On first install, the installer creates a self-signed **Axis Quiet Local
+Signing** identity in your default user keychain. It imports the private key
+as non-exportable and leaves system trust settings alone. When Keychain asks
+whether `codesign` can use the key, choose **Allow** for the install you
+started. Only install source you trust.
+
+Rerun `./install.sh` to update. The installer signs the staged binary with
+the same certificate and identifier and checks it against the previous
+signature before stopping the agent. This lets macOS recognize updates even
+when the executable changes. Keep the original key in your keychain.
+If it is unavailable, the installer stops before replacing the signed helper.
+Development builds from `make check` do not use this identity.
 
 ## Control
 
@@ -64,7 +81,9 @@ Logs are in `~/Library/Application Support/AxisQuiet/helper.log` and
 ```
 
 Uninstall removes the helper's executable, installed source, control command,
-and login agent. It leaves logs and any previous-version backups in place.
+and login agent. It leaves logs, previous-version backups, and the signing
+identity in place for reinstalling. To retire the identity permanently,
+remove **Axis Quiet Local Signing** and its key in Keychain Access.
 
 ## How it works
 
@@ -95,3 +114,8 @@ make check
 
 This compiles the helper, tests the pause logic, type-checks the plist generator, and checks shell
 syntax without changing the running installation.
+
+For an optional signing integration test, run `sh Tests/signing.sh`. It
+creates a temporary keychain, signs two different binaries, checks that
+their signing requirements match, and removes the test keychain. Approve
+the test key requests when prompted.

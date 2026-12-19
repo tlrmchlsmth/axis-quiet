@@ -8,7 +8,7 @@ check: build
 	swiftc -module-cache-path .build/module-cache Sources/QuietMode.swift Tests/main.swift -o .build/quiet-tests
 	.build/quiet-tests
 	swiftc -typecheck -module-cache-path .build/module-cache scripts/write-launchagent.swift
-	for script in install.sh uninstall.sh bin/axis-quiet; do sh -n "$$script" || exit 1; done
+	for script in install.sh uninstall.sh bin/axis-quiet scripts/*.sh Tests/*.sh; do sh -n "$$script" || exit 1; done
 
 clean:
 	rm -rf .build
