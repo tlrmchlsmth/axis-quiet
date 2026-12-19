@@ -1,2 +1,4 @@
 .build/
 .DS_Store
+
+Container/node_modules/

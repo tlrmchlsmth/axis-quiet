@@ -1,5 +1,7 @@
 # Axis Quiet
 
+For SSH and CLI access on Apple silicon, see the optional [Podman setup](Container/README.md). It runs Axis inside a dedicated Linux VM and provides a menu bar viewer without macOS Accessibility permission. The installation below is for the native Mac client.
+
 A small macOS helper that closes the Axis/Atmos Agent window when it opens
 or activates while the Axis VPN is connected. It only targets a single standard,
 nonmodal main window and presses the same red close button you would click in the top-left corner.

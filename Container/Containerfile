@@ -1,0 +1,15 @@
+FROM docker.io/library/fedora:43
+RUN dnf -y --setopt=install_weak_deps=False install \
+       iproute net-tools openresolv systemd openssh-server dbus-x11 dbus-daemon \
+       xorg-x11-server-Xvfb x11vnc xauth openbox gtk3 nss alsa-lib libXScrnSaver \
+       libXtst libsecret libnotify cups-libs mesa-libgbm xdg-utils procps-ng \
+       iptables firefox socat xwininfo xdotool dejavu-sans-fonts gnome-keyring \
+    && command -v flock && test -x /sbin/resolvconf \
+    && dnf clean all
+COPY agent.rpm /tmp/
+RUN mkdir -p /etc/xdg/autostart && SYSTEMD_OFFLINE=1 rpm -i /tmp/agent.rpm \
+    && chmod -R go-w /usr/lib/AxisSecurity && rm /tmp/agent.rpm \
+    && useradd -u 1000 -m axis && usermod -p '*' axis
+COPY entrypoint axis-session /usr/local/bin/
+COPY axis.conf /etc/ssh/axis.conf
+ENTRYPOINT ["/usr/local/bin/entrypoint"]
