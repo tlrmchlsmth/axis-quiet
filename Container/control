@@ -1,0 +1,34 @@
+#!/bin/bash
+set -eu
+PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+dir="$HOME/Library/Application Support/AxisVM"
+export CONTAINERS_CONF_OVERRIDE="$dir/containers.conf"
+axis_container() { podman --connection axis-pod-root "$@"; }
+running() { [ "$(podman machine inspect axis-pod --format '{{.State}}' 2>/dev/null)" = running ]; }
+case "$1" in
+    start)
+        running || podman machine start --no-info axis-pod
+        if [ "$(axis_container inspect --format '{{.State.Running}}' axis-tunnel)" != true ]; then
+            axis_container start axis-tunnel
+        fi
+        ;;
+    stop)
+        if running; then
+            axis_container stop --time 15 axis-tunnel
+            podman machine stop axis-pod
+        fi
+        ;;
+    status)
+        if ! running; then echo 'Stopped'; exit 0; fi
+        axis_container exec axis-tunnel sh -c '
+            if ! pgrep -x agentd >/dev/null || ! pgrep -x atmos-agent >/dev/null; then
+                echo "Agent offline"
+            elif ip tuntap show | grep -q ": tun"; then
+                echo "Tunnel present"
+            else
+                echo "Agent running"
+            fi' 2>/dev/null || echo 'Agent offline'
+        ;;
+    *) exit 2 ;;
+esac

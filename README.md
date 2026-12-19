@@ -1,121 +1,132 @@
 # Axis Quiet
 
-A small macOS helper that closes the Axis/Atmos Agent window when it opens
-or activates while the Axis VPN is connected. It presses the same red close
-button you would click in the top-left corner.
-
-The helper reacts to macOS notifications after the window appears, so a brief
-flash is still possible. You can open Axis normally while the VPN is
-disconnected, connecting, or its status is unavailable. To inspect the client while connected,
-choose **Open Axis for 5 Minutes** from the Axis Quiet menu bar icon. This
-pauses auto-close before opening Axis and resumes it automatically. If the
-VPN is still connected, any open Axis windows will close when the pause ends.
+Use Axis for selected SSH connections and CLI tools on Apple silicon. The
+Linux client runs in a dedicated Podman machine. The Mac menu and viewer
+need no Accessibility permission.
 
 ## Install
 
-Requires macOS, the Swift compiler from Apple's Command Line Tools or Xcode,
-and macOS Accessibility permission for the helper.
+Install Homebrew Podman, Node.js with npm, and Apple's Command Line Tools.
+This experimental setup runs a tenant-provided x86-64 Fedora RPM under
+Rosetta in an ARM Fedora CoreOS VM. Verify the RPM source and keep the
+resulting image private. The VM uses 3 CPUs, 4 GiB RAM and a 14 GiB virtual
+disk. Stop other Podman machines first if required by AppleHV.
+
+For a fresh installation, substitute the path to your RPM and run as your
+logged-in user without sudo.
 
 ```sh
-./install.sh
+./install.sh "$HOME/Downloads/tenant.atmos-agent-version.x86_64.rpm"
 ```
 
-Installation is per user and needs no sudo. The script installs the executable
-and source under `~/Library/Application Support/AxisQuiet`, the control command
-under `~/.local/bin`, and a login agent at
-`~/Library/LaunchAgents/local.axis-quiet.plist`. It enables the helper immediately
-and at subsequent graphical logins. Add `~/.local/bin` to PATH if needed.
+Run `./install.sh` without an RPM to update the Mac menu, viewer and CLI
+for an already provisioned guest. This keeps the existing image, enrollment
+and browser profile. Add `~/.local/bin` to your PATH to use `axis`.
 
-Click the circle with an exclamation mark in the menu bar and choose
-**Open Accessibility Settings…**. Enable `axis-quietd`. If it isn't listed,
-choose **Show Helper in Finder** and drag the highlighted file into the
-Accessibility list. Axis Quiet checks for permission every few seconds.
-If you upgraded from an ad-hoc build and the switch is already on, remove
-the old entry with the minus button and add the installed helper again.
-This one-time step associates Accessibility access with the signed helper.
+### SSH setup
 
-### Signing and updates
+Add these blocks before any matching defaults in `~/.ssh/config`. Replace
+the example aliases, address, username and identity with your existing SSH
+settings. Use a numeric address for the route-based startup optimization.
 
-On first install, the installer creates a self-signed **Axis Quiet Local
-Signing** identity in your default user keychain. It imports the private key
-as non-exportable and leaves system trust settings alone. When Keychain asks
-whether `codesign` can use the key, choose **Allow** for the install you
-started. Only install source you trust.
+```sshconfig
+Include ~/.ssh/axis_pod.conf
 
-Rerun `./install.sh` to update. The installer signs the staged binary with
-the same certificate and identifier and checks it against the previous
-signature before stopping the agent. This lets macOS recognize updates even
-when the executable changes. Keep the original key in your keychain.
-If it is unavailable, the installer stops before replacing the signed helper.
-Development builds from `make check` do not use this identity.
+Host work-host
+    ProxyCommand ~/.local/bin/axis bridge %h %p
+    ForwardAgent no
 
-## Control
+Host work-host-pod
+    ProxyJump axis-pod
+    ForwardAgent no
 
-Click the Axis Quiet menu bar icon to see the current status. A crossed-out
-hammer and sickle means auto-close is active. A plain window means the helper
-is waiting for the VPN. A pause icon shows when auto-close is suspended.
+Host work-host work-host-pod work-host-direct
+    HostName 192.0.2.1
+    User your-user
+    IdentityFile ~/.ssh/your-key
 
-- **Open Axis for 5 Minutes** starts a fresh five-minute pause and opens the client.
-- **Pause for 5 Minutes** leaves the client as it is.
-- **Resume Auto-Close** ends the pause early.
-
-For a longer pause, use Terminal. These commands control the entire login
-agent, so the menu bar icon disappears while it is stopped. The command-line
-status reports whether the agent is loaded, including during a timed pause.
-
-```sh
-axis-quiet status
-axis-quiet pause
-axis-quiet resume
+Host *
 ```
 
-If the command is not on PATH, use `~/.local/bin/axis-quiet`.
-Pause unloads the login agent for this session; it loads again at the next login.
-Uninstall to stop it starting at future logins.
+To use the automatic route by default with `axis ssh`, run
+`echo work-host > "$HOME/Library/Application Support/AxisVM/ssh-host"`.
 
-Logs are in `~/Library/Application Support/AxisQuiet/helper.log` and
-`helper-error.log`. The helper logs its startup, not VPN traffic or credentials.
+## Daily use
 
-```sh
-./uninstall.sh
-```
+The **☭** menu starts at login. The viewer stays out of the Dock and Command-Tab switcher. Choose **Open Axis** or **Start and Open
+Axis** to sign in. Press Command-V in the focused field to paste from the
+Mac. Command-W closes the viewer and leaves the session running. When the
+last viewer closes, the guest minimizes the Axis window to reduce idle CPU.
+Opening the viewer restores windows it minimized. Choose
+**Shut Down Axis** to release the guest memory.
 
-Uninstall removes the helper's executable, installed source, control command,
-and login agent. It leaves logs, previous-version backups, and the signing
-identity in place for reinstalling. To retire the identity permanently,
-remove **Axis Quiet Local Signing** and its key in Keychain Access.
+For routine use, run `ssh work-host`. The SSH proxy starts the guest when
+needed. For a numeric destination routed through the guest Atmos interface,
+it connects immediately without a second SSH banner probe. Otherwise it
+checks for the destination SSH banner from inside the container.
+If the destination is unavailable and no tunnel is present, it opens the
+existing private desktop for sign-in. It retries until the destination
+responds or you cancel. A network outage can also trigger this prompt.
+Your organization controls authentication, MFA and session expiry.
 
-## How it works
+The viewer uses a bundled noVNC client and a private socket pair over
+Podman's authenticated exec channel. It opens no VNC listening port, needs
+no viewer password and does not use Accessibility. Only Command-V reads
+the Mac clipboard. Plain text travels to GTK on stdin and the guest clears
+the temporary clipboard after about one second. A guest app can read the
+text during that time. No guest clipboard changes are sent to the Mac.
 
-`Sources/main.swift` uses workspace and Accessibility notifications to detect
-when the Axis UI starts, activates, unhides, or creates a window. It presses
-the window's Accessibility close button for bundle ID `com.axissecurity.client.ui`.
-It retries after 10, 40, and 120 milliseconds to handle delayed window creation.
-Each attempt checks the pause, Accessibility permission, and whether macOS
-reports the enabled VPN service named `axis` as connected. A three-second
-timer also checks for connection changes so the sign-in window can close
-after connecting even if Axis never reactivates. All closeable Axis windows,
-including dialogs, may be affected.
+**Agent running** means both client processes are alive. **Tunnel present**
+means Linux reports a TUN device. Neither proves that Axis authorized the
+session or that a particular service is reachable.
 
-Updates to Axis could change its bundle ID or behavior. No zero-flash guarantee
-is possible with this external notification-based approach.
+The agent runs without a systemd resolver and uses `/sbin/resolvconf` from
+`openresolv` to install its DNS settings. If the tunnel repeatedly appears
+and disappears after login, verify this executable is present. Check the
+destination with `ip route get` inside the container. A working host VPN can
+make an SSH check succeed through `eth0` even if the guest tunnel failed.
 
-To check the installed helper, open the Axis window while connected and confirm
-that it closes, then open it while disconnected and confirm that it stays open.
-For a command-line check, pause the helper, open the main Axis window, and run
-`.build/axis-quietd --test` from a terminal with Accessibility access. The test
-checks whether the original windows are still present after 500 milliseconds.
+## Connecting
 
-## Development
+Use `ssh work-host-pod` for the manual jump route or `ssh work-host-direct`
+for the original direct route. Run `axis help` for optional CLI controls. The jump connection uses the separate host key pin and SSH identity
+under `~/.ssh/axis_pod_known_hosts` and `~/.ssh/axis_vm`. The cluster key stays
+on the Mac. The guest SSH server only listens on guest loopback. Podman
+executes socat inside the container to carry the SSH connection.
 
-```sh
-make check
-```
+Choose **Start SOCKS** for tools that accept a proxy, then use a command such
+as `curl --proxy socks5h://127.0.0.1:1080 https://your-service.example`.
+The proxy is available to local processes without authentication until stopped.
+Use proxy-side DNS. The VPN's own routing policy applies. Traffic can use the
+guest's normal route when the VPN disconnects. This is not a kill switch.
 
-This compiles the helper, tests the pause logic, type-checks the plist generator, and checks shell
-syntax without changing the running installation.
+The image requires NET_ADMIN and /dev/net/tun in the isolated network namespace.
+No ports are published. Only an empty host directory is specified as a VM
+mount. The guest browser handles sign-in. Host network and DNS
+settings are unchanged. The previous host VPN installation is independent.
 
-For an optional signing integration test, run `sh Tests/signing.sh`. It
-creates a temporary keychain, signs two different binaries, checks that
-their signing requirements match, and removes the test keychain. Approve
-the test key requests when prompted.
+## Uninstall
+
+- **Previous Mac window helper** — run `./uninstall.sh --legacy` to unload
+  its login agent and remove its executable, CLI and installed source files.
+  Revoke the old helper's permission in System Settings → Privacy & Security
+  → Accessibility. Logs, Keychain items, the vendor VPN and the Podman setup
+  stay in place.
+- **Podman menu and CLI** — close the viewer and choose **Shut Down Axis**
+  first, then run `./uninstall.sh`. Remove the SSH blocks you added above.
+  The uninstaller preserves the VM, enrollment, SSH keys, configuration
+  and logs. Removing the VM separately discards the guest's saved state.
+
+## Checks
+
+Run `Container/control status`, `ssh axis-pod`
+and `podman machine ssh axis-pod 'cat /proc/sys/fs/binfmt_misc/rosetta'`.
+The SSH command is restricted to displaying guest link state. Check the
+cluster separately after login. If the agent cannot start, inspect
+`~/Library/Application Support/AxisVM/menu-error.log` and the local container
+logs. Treat any logs collected during authentication as private.
+
+Run `make check` to build both Mac executables and test shell syntax, SSH
+bridging and both uninstall modes in isolation. With the guest running, use `Container/test-display.sh` for overlapping
+viewer sessions with simulated windows and `Container/test-paste.sh` for
+Command-V into an isolated GTK password field after building the viewer.

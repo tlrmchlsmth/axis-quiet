@@ -1,14 +1,17 @@
 .PHONY: build check clean
 
-build:
-	mkdir -p .build/module-cache
-	swiftc -O -module-cache-path .build/module-cache Sources/*.swift -o .build/axis-quietd
+build: Container/node_modules/.axis-deps
+	Container/build-menu.sh
+	Container/build-viewer.sh
+
+Container/node_modules/.axis-deps: Container/package.json Container/package-lock.json
+	cd Container && npm ci --ignore-scripts
+	touch $@
 
 check: build
-	swiftc -module-cache-path .build/module-cache Sources/QuietMode.swift Tests/main.swift -o .build/quiet-tests
-	.build/quiet-tests
-	swiftc -typecheck -module-cache-path .build/module-cache scripts/write-launchagent.swift
-	for script in install.sh uninstall.sh bin/axis-quiet scripts/*.sh Tests/*.sh; do sh -n "$$script" || exit 1; done
+	for script in install.sh uninstall.sh Container/*.sh Container/axis Container/axis-session Container/control Container/display-session Container/entrypoint Tests/*.sh; do bash -n "$$script" || exit 1; done
+	bash Tests/bridge.sh
+	bash Tests/uninstall.sh
 
 clean:
 	rm -rf .build

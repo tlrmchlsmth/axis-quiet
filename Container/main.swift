@@ -1,0 +1,156 @@
+import AppKit
+
+let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/AxisVM")
+
+@MainActor
+final class Menu: NSObject, NSApplicationDelegate {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    var busy = false
+    var checking = false
+    var state = "Checking…"
+    var message: String?
+    var viewer: Process?
+    var socks: Process?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let icon = NSImage.quietIcon()
+        icon.isTemplate = true
+        item.button?.image = icon
+        render()
+        let reopen = directory.appendingPathComponent("ReopenViewerOnce")
+        if FileManager.default.fileExists(atPath: reopen.path) {
+            try? FileManager.default.removeItem(at: reopen)
+            openAxis()
+        }
+        let requested = directory.appendingPathComponent("StartContainerOnce")
+        if FileManager.default.fileExists(atPath: requested.path) {
+            try? FileManager.default.removeItem(at: requested)
+            change("start")
+        } else { refresh() }
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            Task { @MainActor in self.refresh() }
+        }
+    }
+
+    func render() {
+        let menu = NSMenu()
+        func row(_ title: String, _ action: Selector? = nil) {
+            let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            entry.target = self
+        }
+        item.button?.toolTip = "Axis • " + state
+        row("Axis • " + state)
+        if let message { row(message) }
+        menu.addItem(.separator())
+        if !busy {
+            if state == "Agent running" || state == "Tunnel present" {
+                row("Open Axis", #selector(openAxis))
+                if viewer != nil { row("Close Window", #selector(closeViewer)) }
+                if socks == nil { row("Start SOCKS on 127.0.0.1:1080", #selector(proxy)) }
+                else { row("Stop SOCKS", #selector(stopProxy)) }
+            } else { row("Start and Open Axis", #selector(openAxis)) }
+            row("Refresh Status", #selector(refresh))
+            if state != "Stopped" { row("Shut Down Axis", #selector(stop)) }
+            else { row("Quit Menu", #selector(quit)) }
+        }
+        item.menu = menu
+    }
+
+    func control(_ command: String, completion: @escaping @MainActor (Bool, String) -> Void) {
+        let p = Process()
+        let pipe = Pipe()
+        p.executableURL = directory.appendingPathComponent("control")
+        p.arguments = [command]
+        p.standardOutput = pipe
+        p.terminationHandler = { proc in
+            let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            Task { @MainActor in completion(proc.terminationStatus == 0, text.trimmingCharacters(in: .newlines)) }
+        }
+        do { try p.run() } catch { completion(false, "") }
+    }
+
+    @objc func refresh() {
+        guard !busy, !checking else { return }
+        checking = true
+        control("status") { ok, result in
+            self.checking = false
+            guard !self.busy else { return }
+            self.state = ok ? result : "Status unavailable"
+            self.render()
+        }
+    }
+
+    func change(_ command: String) {
+        busy = true
+        message = nil
+        state = command == "start" ? "Starting…" : "Stopping…"
+        render()
+        control(command) { ok, _ in
+            self.busy = false
+            self.state = ok ? "Checking…" : "Operation failed"
+            if !ok { self.message = "See AxisVM/menu-error.log" }
+            self.render()
+            self.refresh()
+        }
+    }
+
+    @objc func stop() { closeViewer(); stopProxy(); change("stop") }
+    @objc func quit() { NSApp.terminate(nil) }
+
+    func forward() -> Process? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        p.arguments = ["-NT", "-o", "ExitOnForwardFailure=yes", "-D", "127.0.0.1:1080", "axis-pod"]
+        p.terminationHandler = { proc in
+            Task { @MainActor in
+                guard self.socks === proc else { return }
+                self.socks = nil
+                self.message = "SOCKS disconnected"
+                self.render()
+            }
+        }
+        do {
+            try p.run()
+            message = nil
+            return p
+        } catch { message = error.localizedDescription; return nil }
+    }
+
+    @objc func proxy() { socks = forward(); render() }
+    @objc func stopProxy() { socks?.terminate(); socks = nil; render() }
+    @objc func closeViewer() { viewer?.terminate(); viewer = nil; render() }
+
+    @objc func openAxis() {
+        if let viewer, viewer.isRunning,
+           let app = NSRunningApplication(processIdentifier: viewer.processIdentifier) {
+            app.activate(options: [.activateAllWindows])
+            return
+        }
+        let p = Process()
+        p.executableURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/axis")
+        p.arguments = ["login"]
+        p.terminationHandler = { proc in
+            Task { @MainActor in
+                guard self.viewer === proc else { return }
+                self.viewer = nil
+                if proc.terminationStatus != 0 { self.message = "Couldn’t open Axis" }
+                self.render()
+                self.refresh()
+            }
+        }
+        do {
+            try p.run()
+            viewer = p
+            message = nil
+        } catch { message = error.localizedDescription }
+        render()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { closeViewer(); stopProxy() }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let controller = MainActor.assumeIsolated { Menu() }
+app.delegate = controller
+app.run()
