@@ -25,7 +25,7 @@ if launchctl print "$agent_domain/local.axis-quiet" >/dev/null 2>&1; then
 fi
 mkdir -p "$install_dir" "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
 install -m 755 "$staging_dir/axis-quietd" "$install_dir/axis-quietd"
-install -m 644 "$project_dir/Sources/main.swift" "$install_dir/main.swift"
+install -m 644 "$project_dir"/Sources/*.swift "$install_dir/"
 install -m 755 "$project_dir/bin/axis-quiet" "$HOME/.local/bin/axis-quiet"
 install -m 644 "$staging_dir/agent.plist" "$agent_plist"
 launchctl bootstrap "$agent_domain" "$agent_plist"

@@ -11,5 +11,7 @@ fi
 rm -f "$HOME/Library/LaunchAgents/local.axis-quiet.plist" \
     "$HOME/.local/bin/axis-quiet" \
     "$HOME/Library/Application Support/AxisQuiet/axis-quietd" \
+    "$HOME/Library/Application Support/AxisQuiet/QuietMode.swift" \
+    "$HOME/Library/Application Support/AxisQuiet/StatusMenu.swift" \
     "$HOME/Library/Application Support/AxisQuiet/main.swift"
 echo 'Axis Quiet uninstalled. Logs and backups were retained.'

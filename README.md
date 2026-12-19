@@ -6,8 +6,10 @@ button you would click in the top-left corner.
 
 The helper reacts to macOS notifications after the window appears, so a brief
 flash is still possible. You can open Axis normally while the VPN is
-disconnected, connecting, or its status is unavailable. Pause the helper to
-inspect the client while the VPN is connected.
+disconnected, connecting, or its status is unavailable. To inspect the client while connected,
+choose **Open Axis for 5 Minutes** from the Axis Quiet menu bar icon. This
+pauses auto-close before opening Axis and resumes it automatically. If the
+VPN is still connected, any open Axis windows will close when the pause ends.
 
 ## Install
 
@@ -15,7 +17,6 @@ Requires macOS, the Swift compiler from Apple's Command Line Tools or Xcode,
 and macOS Accessibility permission for the helper.
 
 ```sh
-make build
 ./install.sh
 ```
 
@@ -25,12 +26,25 @@ under `~/.local/bin`, and a login agent at
 `~/Library/LaunchAgents/local.axis-quiet.plist`. It enables the helper immediately
 and at subsequent graphical logins. Add `~/.local/bin` to PATH if needed.
 
-Enable `axis-quietd` in **System Settings → Privacy & Security → Accessibility**.
-If it is missing from the list, use the add button and select
-`~/Library/Application Support/AxisQuiet/axis-quietd`. After granting access,
-run `axis-quiet pause` and `axis-quiet resume` to restart the helper.
+Click the circle with an exclamation mark in the menu bar and choose
+**Open Accessibility Settings…**. Enable `axis-quietd`. If it isn't listed,
+choose **Show Helper in Finder** and drag the highlighted file into the
+Accessibility list. Axis Quiet checks for permission every few seconds.
+After an upgrade, macOS may ask you to grant access again.
 
 ## Control
+
+Click the Axis Quiet menu bar icon to see the current status. A window with
+a minus sign means auto-close is active. A plain window means the helper
+is waiting for the VPN. A pause icon shows when auto-close is suspended.
+
+- **Open Axis for 5 Minutes** starts a fresh five-minute pause and opens the client.
+- **Pause for 5 Minutes** leaves the client as it is.
+- **Resume Auto-Close** ends the pause early.
+
+For a longer pause, use Terminal. These commands control the entire login
+agent, so the menu bar icon disappears while it is stopped. The command-line
+status reports whether the agent is loaded, including during a timed pause.
 
 ```sh
 axis-quiet status
@@ -58,8 +72,11 @@ and login agent. It leaves logs and any previous-version backups in place.
 when the Axis UI starts, activates, unhides, or creates a window. It presses
 the window's Accessibility close button for bundle ID `com.axissecurity.client.ui`.
 It retries after 10, 40, and 120 milliseconds to handle delayed window creation.
-Each attempt checks whether macOS reports the enabled VPN service named `axis`
-as connected.
+Each attempt checks the pause, Accessibility permission, and whether macOS
+reports the enabled VPN service named `axis` as connected. A three-second
+timer also checks for connection changes so the sign-in window can close
+after connecting even if Axis never reactivates. All closeable Axis windows,
+including dialogs, may be affected.
 
 Updates to Axis could change its bundle ID or behavior. No zero-flash guarantee
 is possible with this external notification-based approach.
@@ -76,5 +93,5 @@ checks whether the original windows are still present after 500 milliseconds.
 make check
 ```
 
-This compiles the helper, type-checks the plist generator, and checks shell
+This compiles the helper, tests the pause logic, type-checks the plist generator, and checks shell
 syntax without changing the running installation.

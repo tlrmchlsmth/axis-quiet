@@ -5,6 +5,7 @@ import SystemConfiguration
 
 let axisID = "com.axissecurity.client.ui"
 let isTesting = CommandLine.arguments.contains("--test")
+var mode = QuietMode()
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
@@ -38,7 +39,7 @@ func axisWindows(_ candidate: NSRunningApplication) -> [AXUIElement]? {
 @discardableResult
 func closeAxisWindows(_ candidate: NSRunningApplication) -> Bool {
     guard candidate.bundleIdentifier == axisID, !candidate.isTerminated,
-          AXIsProcessTrusted(), axisVPNIsConnected(),
+          mode.allowsClosing(at: Date(), trusted: AXIsProcessTrusted(), connected: axisVPNIsConnected()),
           let windows = axisWindows(candidate) else { return false }
 
     var didPressClose = false
@@ -105,6 +106,30 @@ let observers = (isTesting ? [] : notifications).map { name in
     }
 }
 
+var statusMenu: StatusMenu?
+var wasReady = false
+var wasTrusted = false
+
+// Pick up permission grants and VPN transitions even if Axis stays open.
+func refresh(force: Bool = false) {
+    let now = Date()
+    let expired = mode.resumeAt.map { now >= $0 } ?? false
+    if expired { mode.resume() }
+    let trusted = AXIsProcessTrusted()
+    let connected = axisVPNIsConnected()
+    let ready = mode.allowsClosing(at: now, trusted: trusted, connected: connected)
+    defer {
+        wasReady = ready
+        wasTrusted = trusted
+        statusMenu?.update(connected: connected)
+    }
+    guard trusted, force || expired || !wasTrusted || (ready && !wasReady) else { return }
+    for candidate in NSRunningApplication.runningApplications(withBundleIdentifier: axisID) {
+        watchForNewWindows(candidate)
+        if ready { closeAxisWindowsWithRetries(candidate) }
+    }
+}
+
 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
     let candidates = NSRunningApplication.runningApplications(withBundleIdentifier: axisID)
     if isTesting {
@@ -128,10 +153,11 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
         if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
             fputs("AxisQuiet needs Accessibility access to press the Axis close button.\n", stderr)
         }
-        for candidate in candidates {
-            watchForNewWindows(candidate)
-            closeAxisWindowsWithRetries(candidate)
-        }
+        statusMenu = StatusMenu()
+        refresh(force: true)
+        let timer = Timer(timeInterval: 3, repeats: true) { _ in refresh() }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
         print("AxisQuiet watching for windows while the Axis VPN is connected")
         fflush(stdout)
     }
