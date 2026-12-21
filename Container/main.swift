@@ -33,9 +33,9 @@ final class Menu: NSObject, NSApplicationDelegate {
             badge.translatesAutoresizingMaskIntoConstraints = false
             button.addSubview(badge)
             NSLayoutConstraint.activate([
-                badge.widthAnchor.constraint(equalToConstant: 10),
-                badge.heightAnchor.constraint(equalToConstant: 10),
-                badge.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -1),
+                badge.widthAnchor.constraint(equalToConstant: 8),
+                badge.heightAnchor.constraint(equalToConstant: 8),
+                badge.trailingAnchor.constraint(equalTo: button.trailingAnchor),
                 badge.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -1)
             ])
         }

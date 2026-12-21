@@ -76,16 +76,16 @@ last viewer closes, the guest minimizes the Axis window to reduce idle CPU.
 Opening the viewer restores windows it minimized. Choose
 **Shut Down Axis** to release the guest memory.
 
-The badge on the menu bar icon shows the latest guest status. Hover over
+The arrow on the menu bar icon shows the latest guest status. Hover over
 the icon for the status text or choose **Refresh Status** for a new reading.
 
-| Badge | Meaning |
+| Arrow | Meaning |
 | --- | --- |
-| Gray ring | The VM is stopped. |
-| Blue clock | Axis is checking, starting or stopping. |
-| Yellow dash | The agent is running without a tunnel. Open Axis to check sign-in. |
-| Green check | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
-| Red exclamation mark | The agent is offline or the status check failed. |
+| Gray ↓ | The VM is stopped. |
+| Amber → | Axis is checking, starting or stopping. |
+| Amber → | The agent is running without a tunnel. Open Axis to check sign-in. |
+| Green ↑ | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
+| Red ↓ | The agent is offline or the status check failed. |
 
 The menu checks every 15 seconds with a tunnel, every 5 seconds while
 waiting for one or recovering from an error, and once a minute when stopped.

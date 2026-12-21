@@ -7,7 +7,7 @@ extension NSImage {
                                                          .foregroundColor: NSColor.black]
         let size = glyph.size(withAttributes: attributes)
         return NSImage(size: NSSize(width: 22, height: 22), flipped: false) { rect in
-            glyph.draw(at: NSPoint(x: (rect.width - size.width) / 2 - 2, y: (rect.height - size.height) / 2 + 1),
+            glyph.draw(at: NSPoint(x: (rect.width - size.width) / 2 - 1, y: (rect.height - size.height) / 2 + 1),
                        withAttributes: attributes)
             return true
         }
@@ -32,8 +32,7 @@ enum AxisIndicator {
     var color: NSColor {
         switch self {
         case .stopped: return .systemGray
-        case .working: return .systemBlue
-        case .agent: return .systemYellow
+        case .working, .agent: return .systemOrange
         case .tunnel: return .systemGreen
         case .error: return .systemRed
         }
@@ -48,38 +47,24 @@ final class StatusBadge: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
         indicator.color.setFill()
-        circle.fill()
-        NSColor.black.withAlphaComponent(0.8).setStroke()
-        circle.lineWidth = 1
-        circle.stroke()
-
-        let mark = NSBezierPath()
-        mark.lineCapStyle = .round
-        mark.lineJoinStyle = .round
-        mark.lineWidth = 1.5
-        NSColor.black.setStroke()
+        // Rotate the same 8 × 7 point arrow about the badge center.
+        let transform = NSAffineTransform()
+        transform.translateX(by: bounds.midX, yBy: bounds.midY)
         switch indicator {
-        case .stopped:
-            mark.appendOval(in: bounds.insetBy(dx: 3, dy: 3))
-        case .working:
-            mark.move(to: NSPoint(x: 5, y: 7.5))
-            mark.line(to: NSPoint(x: 5, y: 5))
-            mark.line(to: NSPoint(x: 7, y: 4))
-        case .agent:
-            mark.move(to: NSPoint(x: 3, y: 5))
-            mark.line(to: NSPoint(x: 7, y: 5))
-        case .tunnel:
-            mark.move(to: NSPoint(x: 2.6, y: 5))
-            mark.line(to: NSPoint(x: 4.3, y: 3.3))
-            mark.line(to: NSPoint(x: 7.5, y: 6.8))
-        case .error:
-            mark.move(to: NSPoint(x: 5, y: 7.5))
-            mark.line(to: NSPoint(x: 5, y: 4.7))
-            mark.move(to: NSPoint(x: 5, y: 2.6))
-            mark.line(to: NSPoint(x: 5, y: 2.7))
+        case .tunnel: break
+        case .working, .agent: transform.rotate(byDegrees: -90)
+        case .stopped, .error: transform.rotate(byDegrees: 180)
         }
-        mark.stroke()
+        let arrow = NSBezierPath()
+        arrow.move(to: NSPoint(x: -4, y: -1))
+        arrow.line(to: NSPoint(x: 0, y: 3))
+        arrow.line(to: NSPoint(x: 4, y: -1))
+        arrow.line(to: NSPoint(x: 1, y: -1))
+        arrow.line(to: NSPoint(x: 1, y: -4))
+        arrow.line(to: NSPoint(x: -1, y: -4))
+        arrow.line(to: NSPoint(x: -1, y: -1))
+        arrow.close()
+        transform.transform(arrow).fill()
     }
 }
