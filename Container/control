@@ -85,6 +85,15 @@ case "$1" in
         if [ "$(axis_container inspect --format '{{.State.Running}}' axis-tunnel)" != true ]; then
             axis_container start axis-tunnel
         fi
+        # Podman returns before the guest launches both Axis processes.
+        # Keep the menu in Starting while they initialize. Release the idle
+        # lock first so SSH can proceed independently as soon as it's ready.
+        exec 9>&-
+        for ((attempt=0; attempt<15; attempt++)); do
+            if status >/dev/null; then exit 0; fi
+            sleep 1
+        done
+        status >/dev/null || { echo "Axis agent did not become ready" >&2; exit 1; }
         ;;
     stop)
         if running; then stop; fi
