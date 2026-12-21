@@ -81,18 +81,24 @@ the icon for the status text or choose **Refresh Status** for a new reading.
 
 | Arrow | Meaning |
 | --- | --- |
-| Gray ↓ | The VM is stopped. |
+| Gray ↓ | The VPN is off. **Standby** keeps the VM running. **Stopped** means the VM is off. |
 | Amber → | Axis is checking, starting or stopping. |
 | Amber → | The agent is running without a tunnel. Open Axis to check sign-in. |
 | Blue-green ↑ | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
 | Red ↓ | The agent is offline or the status check failed. |
 
 The menu checks every 15 seconds with a tunnel, every 5 seconds while
-waiting for one or recovering from an error, and once a minute when stopped.
-It checks for idle shutdown about once a minute. After 15 minutes without an open SSH
-connection, SOCKS proxy or viewer, it shuts down the dedicated VM. Even a
-quiet SSH shell keeps the VM awake. Other workloads inside this dedicated
-machine are outside the idle check. Keep them on a separate machine.
+waiting for one or recovering from an error, and once a minute in standby
+or when stopped. It checks for idle shutdown about once a minute.
+
+- After **15 idle minutes**, Axis stops the VPN container. The VM stays in
+  standby so the next automatic SSH connection can skip the VM boot.
+- After **60 idle minutes total**, Axis shuts down the VM to release memory.
+  Choose **Shut Down Axis** or run `axis stop` to do this immediately.
+
+An open SSH connection (even a quiet shell), SOCKS proxy or viewer keeps
+both running. Other workloads inside this dedicated machine are outside
+the idle check. Keep them on a separate machine.
 
 Run `ssh work-host` to wake the VM automatically. The menu starts the guest
 independently of the terminal, gives the saved session time to reconnect

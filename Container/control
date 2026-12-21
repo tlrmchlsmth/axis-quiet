@@ -5,6 +5,9 @@ export PATH
 dir="$HOME/Library/Application Support/AxisVM"
 export CONTAINERS_CONF_OVERRIDE="$dir/containers.conf"
 idle="$dir/idle-since"
+standby="$dir/standby-since"
+container_timeout=900
+vm_timeout=3600
 axis_container() { podman --connection axis-pod-root "$@"; }
 machine_state() { podman machine inspect axis-pod --format '{{.State}}' 2>/dev/null; }
 running() { [ "$(machine_state)" = running ]; }
@@ -29,11 +32,20 @@ lock() {
 activity() {
     lock
     rm -f "$idle"
+    if [[ -f "$standby" ]]; then touch "$standby"; fi
     exec 9>&-
 }
-stop() {
-    axis_container stop --time 15 axis-tunnel
+container_stopped() {
+    local value
+    value=$(axis_container inspect --format '{{.State.Status}}' axis-tunnel 2>/dev/null) || return 1
+    case "$value" in
+        exited|stopped) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+stop_vm() {
     podman machine stop axis-pod
+    rm -f "$idle" "$standby"
 }
 status() {
     # Both SSH (including SOCKS) and the viewer use a foreground socat.
@@ -48,28 +60,61 @@ status() {
         elif [[ $? != 1 ]]; then exit 1; fi
     ' 2>/dev/null
 }
+snapshot() {
+    # Only an intentional idle stop qualifies as standby. A crashed
+    # container or failed inspection must never authorize a VM shutdown.
+    if [[ -f "$standby" ]] && container_stopped; then
+        echo Standby
+    else
+        status
+    fi
+}
 monitor() {
-    local snapshot since now
-    if ! check_machine; then rm -f "$idle"; return; fi
-    if ! snapshot=$(status); then rm -f "$idle"; state='Agent offline'; return; fi
-    state="${snapshot%%$'\n'*}"
-    if [[ "$snapshot" == *$'\nbusy' ]]; then rm -f "$idle"; return; fi
-    if [[ ! -f "$idle" ]]; then touch "$idle"; return; fi
-    since=$(stat -f %m "$idle" 2>/dev/null) || return 0
-    now=$(date +%s)
-    if (( now < since || now - since < 900 )); then return; fi
-
-    # Recheck after acquiring the lock. Fail closed on any probe error.
-    lock
-    [[ -f "$idle" ]] || return 0
-    if [[ "$(stat -f %m "$idle")" != "$since" ]] ||
-       ! snapshot=$(status) || [[ "$snapshot" == *$'\nbusy' ]]; then
+    local result since now marker="$idle" threshold=$container_timeout
+    if ! check_machine; then
         rm -f "$idle"
+        if [[ "$state" = Stopped ]]; then rm -f "$standby"; fi
         return
     fi
-    rm -f "$idle"
-    stop >/dev/null
-    state=Stopped
+    if ! result=$(snapshot); then rm -f "$idle"; state='Agent offline'; return; fi
+    state="${result%%$'\n'*}"
+    if [[ "$state" = Standby ]]; then
+        marker=$standby
+        threshold=$vm_timeout
+    else
+        # A container restarted outside this helper is no longer idle.
+        if [[ -f "$standby" ]]; then rm -f "$standby" "$idle"; fi
+        if [[ "$result" == *$'\nbusy' ]]; then rm -f "$idle"; return; fi
+        if [[ ! -f "$idle" ]]; then touch "$idle"; return; fi
+    fi
+    since=$(stat -f %m "$marker" 2>/dev/null) || return 0
+    now=$(date +%s)
+    if (( now - since < threshold )); then return; fi
+
+    # Activity invalidates the timer. Recheck both the timestamp and
+    # guest state under the same lock used for wake-up and manual stops.
+    lock
+    [[ "$(stat -f %m "$marker" 2>/dev/null)" = "$since" ]] || return 0
+    if ! result=$(snapshot); then
+        rm -f "$idle"
+        state='Agent offline'
+        return
+    fi
+    if [[ "$result" != "$state" ]]; then
+        rm -f "$idle" "$standby"
+        state="${result%%$'\n'*}"
+        return
+    fi
+    if [[ "$state" != Standby ]]; then
+        axis_container stop --time 15 axis-tunnel >/dev/null
+        # Preserve the original idle timestamp across both stages.
+        mv "$idle" "$standby"
+        state=Standby
+    fi
+    if (( now - since >= vm_timeout )); then
+        stop_vm >/dev/null
+        state=Stopped
+    fi
 }
 case "$1" in
     minimize)
@@ -80,7 +125,7 @@ case "$1" in
     monitor) monitor; echo "$state" ;;
     start)
         lock
-        rm -f "$idle"
+        rm -f "$idle" "$standby"
         running || podman machine start --no-info axis-pod 9>&-
         if [ "$(axis_container inspect --format '{{.State.Running}}' axis-tunnel)" != true ]; then
             axis_container start axis-tunnel
@@ -96,11 +141,15 @@ case "$1" in
         status >/dev/null || { echo "Axis agent did not become ready" >&2; exit 1; }
         ;;
     stop)
-        if running; then stop; fi
+        lock
+        if running; then
+            if ! container_stopped; then axis_container stop --time 15 axis-tunnel; fi
+            stop_vm
+        fi
         ;;
     status)
         if ! check_machine; then echo "$state"
-        elif result=$(status); then echo "${result%%$'\n'*}"
+        elif result=$(snapshot); then echo "${result%%$'\n'*}"
         else echo 'Agent offline'; fi
         ;;
     *) exit 2 ;;

@@ -21,7 +21,7 @@ enum AxisIndicator {
 
     init(_ state: String) {
         switch state {
-        case "Stopped": self = .stopped
+        case "Stopped", "Standby": self = .stopped
         case "Checking…", "Starting…", "Stopping…": self = .working
         case "Agent running": self = .agent
         case "Tunnel present": self = .tunnel

@@ -7,6 +7,7 @@ trap 'rm -rf "$HOME"' EXIT
 dir="$HOME/Library/Application Support/AxisVM"
 mkdir -p "$dir"
 idle="$dir/idle-since"
+standby="$dir/standby-since"
 sed 's|^PATH=.*|PATH=$HOME:/usr/bin:/bin|' Container/control > "$dir/control"
 cat > "$HOME/podman" <<'MOCK'
 #!/bin/bash
@@ -16,9 +17,16 @@ case "$1 $2" in
     'machine stop') echo vm >> "$HOME/stopped" ;;
     '--connection axis-pod-root')
         case "$3" in
-            inspect) echo false ;;
-            start) [[ "$MODE" != failed ]] ;;
+            inspect)
+                if [[ "$5" = '{{.State.Running}}' ]]; then echo false; exit 0; fi
+                [[ "$5" = '{{.State.Status}}' && "$MODE" != inspect_error ]] || exit 1
+                if [[ -e "$HOME/exited" ]]; then
+                    echo exited
+                    if [[ "$MODE" = restart_race ]]; then rm "$HOME/exited"; fi
+                else echo running; fi ;;
+            start) [[ "$MODE" != failed ]] || exit 1; rm -f "$HOME/exited" ;;
             exec)
+                [[ ! -e "$HOME/exited" ]] || exit 1
                 if [[ "$MODE" = waking ]]; then
                     if [[ ! -e "$HOME/probed" ]]; then touch "$HOME/probed"; exit 1; fi
                     echo 'Agent running'
@@ -29,7 +37,10 @@ case "$1 $2" in
                 if [[ "$MODE" = busy || -e "$HOME/new-connection" ]]; then echo busy; fi
                 if [[ "$MODE" = race ]]; then touch "$HOME/new-connection"; fi
                 ;;
-            stop) echo guest >> "$HOME/stopped" ;;
+            stop)
+                [[ "$MODE" != stop_error && ! -e "$HOME/exited" ]] || exit 1
+                touch "$HOME/exited"
+                echo guest >> "$HOME/stopped" ;;
             *) exit 2 ;;
         esac ;;
     *) exit 2 ;;
@@ -75,4 +86,48 @@ expire
 [[ "$(control status)" = 'Tunnel present' && ! -e "$HOME/stopped" ]]
 [[ "$(control monitor)" = Stopped && ! -e "$idle" ]]
 [[ "$(cat "$HOME/stopped")" = $'guest\nvm' ]]
+rm "$HOME/stopped" "$HOME/exited"
+# Use a controlled clock for both thresholds, including a delayed first check.
+cat > "$HOME/date" <<'MOCK'
+#!/bin/bash
+echo "$NOW"
+MOCK
+chmod +x "$HOME/date"
+touch "$idle"
+origin=$(stat -f %m "$idle")
+export NOW=$((origin + 899))
+[[ "$(control monitor)" = 'Tunnel present' && ! -e "$HOME/stopped" ]]
+NOW=$((origin + 900))
+if MODE=stop_error control monitor; then exit 1; fi
+[[ ! -f "$standby" && -f "$idle" ]]
+[[ "$(control monitor)" = Standby && ! -f "$idle" ]]
+[[ "$(stat -f %m "$standby")" = "$origin" && "$(control status)" = Standby ]]
+NOW=$((origin + 3599))
+[[ "$(control monitor)" = Standby && "$(cat "$HOME/stopped")" = guest ]]
+NOW=$((origin + 3600))
+[[ "$(MODE=inspect_error control monitor)" = 'Agent offline' ]]
+[[ "$(cat "$HOME/stopped")" = guest && -f "$standby" ]]
+[[ "$(control monitor)" = Stopped && ! -e "$standby" ]]
+[[ "$(cat "$HOME/stopped")" = $'guest\nvm' ]]
+
+# A standby wake must reuse the running machine and clear the old timer.
+rm "$HOME/stopped"
+expire
+mv "$idle" "$standby"
+control activity
+NOW=$origin
+[[ "$(control monitor)" = Standby ]]
+control start
+[[ ! -e "$standby" && ! -e "$idle" && "$(control status)" = 'Tunnel present' ]]
+[[ ! -e "$HOME/stopped" ]]
+# A container restarted during the locked recheck must keep the VM up.
+expire
+mv "$idle" "$standby"
+touch "$HOME/exited"
+[[ "$(MODE=restart_race control monitor)" = 'Tunnel present' ]]
+[[ ! -e "$HOME/stopped" && ! -e "$standby" ]]
+# Explicit shutdown in standby skips the already stopped container.
+touch "$standby" "$HOME/exited"
+control stop
+[[ "$(cat "$HOME/stopped")" = vm && ! -e "$standby" ]]
 echo 'Idle shutdown checks passed'
