@@ -33,5 +33,37 @@ if [[ -s "$state" ]]; then
 fi
 flock -u 8
 
-trap minimize EXIT
+# Send only client coordinates over stderr. Keep the whole framebuffer
+# available for browser sign-in, dialogs and unknown window layouts.
+layout() {
+    local visible agent geometry
+    visible=$(xdotool search --onlyvisible --maxdepth 2 --class .) || return 1
+    [[ "$visible" =~ ^[0-9]+$ ]] || return 1
+    agent=$(xdotool search --onlyvisible --class '^Axis Client$') || return 1
+    [[ "$visible" == "$agent" ]] || return 1
+    [[ $(xdotool getwindowname "$agent") == "Atmos Agent" ]] || return 1
+    geometry=$(xdotool getwindowgeometry --shell "$agent") || return 1
+    awk -F= '/^X=/{x=$2} /^Y=/{y=$2} /^WIDTH=/{w=$2} /^HEIGHT=/{h=$2}
+        END {if (w > 0 && h > w) print x,y,w,h; else exit 1}' <<< "$geometry"
+}
+
+watch_layout() {
+    local previous="" current
+    while kill -0 "$$" 2>/dev/null; do
+        current=$(layout 2>/dev/null) || current=desktop
+        if [[ "$previous" != "$current" ]]; then
+            echo "axis-layout $current"
+            previous=$current
+        fi
+        sleep .5
+    done
+}
+
+if [[ ${1:-} == --layout ]]; then
+    watch_layout </dev/null >&2 8>&- 9>&- &
+    watcher=$!
+    trap 'kill "$watcher" 2>/dev/null || true; minimize' EXIT
+else
+    trap minimize EXIT
+fi
 socat STDIO 'EXEC:setpriv --pdeathsig TERM x11vnc -inetd -q -nopw -noxdamage -nosel' 8>&- 9>&-

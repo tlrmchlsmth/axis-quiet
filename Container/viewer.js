@@ -19,4 +19,26 @@ window.receive = data => {
     const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
     channel.onmessage({data: bytes.buffer});
 };
+
+// Move the full noVNC surface behind a clipped viewport. noVNC uses the
+// canvas bounding rect for input, so mouse coordinates retain the offset.
+const desktop = document.getElementById('desktop');
+let crop;
+function layout() {
+    if (!crop) {
+        desktop.style.cssText = '';
+        return;
+    }
+    const [x, y, width, height] = crop;
+    const scale = Math.min(innerWidth / width, innerHeight / height);
+    Object.assign(desktop.style, {
+        position: 'absolute',
+        width: Math.ceil(1280 * scale) + 'px',
+        height: Math.ceil(800 * scale) + 'px',
+        left: -Math.round(x * scale) + 'px',
+        top: -Math.round(y * scale) + 'px',
+    });
+}
+window.setCrop = bounds => { crop = bounds; layout(); };
+window.addEventListener('resize', layout);
 post(':ready');

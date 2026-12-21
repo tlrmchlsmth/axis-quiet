@@ -30,7 +30,9 @@ cat > "$dir/control" <<'MOCK'
 #!/bin/bash
 echo "$1" >> "$HOME/log"
 if [[ "$1" = status ]]; then
-    if [[ -f "$HOME/stopped" ]]; then echo Stopped; else echo 'Tunnel present'; fi
+    if [[ -f "$HOME/stopped" ]]; then echo Stopped
+    elif [[ -f "$HOME/login" ]]; then echo 'Agent running'
+    else echo 'Tunnel present'; fi
 fi
 MOCK
 cat > "$HOME/launchctl" <<'MOCK'
@@ -59,4 +61,16 @@ grep -qx minimize "$HOME/log"
 rm "$HOME/ready"
 if bridge 2>/dev/null; then exit 1; fi
 if bash "$HOME/axis" bridge -bad 22; then exit 1; fi
+# A sign-in viewer belongs to the bridge only until the route is ready.
+cat > "$dir/axis-viewer" <<'MOCK'
+#!/bin/bash
+trap 'touch "$HOME/dismissed"; exit 0' TERM
+touch "$HOME/ready"
+while true; do /bin/sleep .1; done
+MOCK
+chmod +x "$dir/axis-viewer"
+touch "$HOME/login"
+[[ "$(bridge)" = "$expected" ]]
+for i in {1..30}; do [[ -e "$HOME/dismissed" ]] && break; /bin/sleep .1; done
+[[ -e "$HOME/dismissed" ]]
 echo 'Bridge checks passed'
