@@ -16,7 +16,14 @@ case "$1 $2" in
     'machine stop') echo vm >> "$HOME/stopped" ;;
     '--connection axis-pod-root')
         case "$3" in
+            inspect) echo false ;;
+            start) [[ "$MODE" != failed ]] ;;
             exec)
+                if [[ "$MODE" = waking ]]; then
+                    if [[ ! -e "$HOME/probed" ]]; then touch "$HOME/probed"; exit 1; fi
+                    echo 'Agent running'
+                    exit 0
+                fi
                 [[ "$MODE" != error ]] || exit 1
                 echo 'Tunnel present'
                 if [[ "$MODE" = busy || -e "$HOME/new-connection" ]]; then echo busy; fi
@@ -31,7 +38,19 @@ MOCK
 chmod +x "$HOME/podman"
 control() { bash "$dir/control" "$1"; }
 expire() { touch -t 202001010000 "$idle"; }
-export MODE=unavailable
+# Startup waits through a missing agent, but does not wait for VPN sign-in.
+printf '#!/bin/bash\necho retry >> "$HOME/retries"\n' > "$HOME/sleep"
+chmod +x "$HOME/sleep"
+export MODE=waking
+control start
+[[ "$(cat "$HOME/retries")" = retry && "$(control status)" = 'Agent running' ]]
+MODE=failed
+if control start; then exit 1; fi
+[[ "$(cat "$HOME/retries")" = retry ]]
+MODE=error
+if control start 2>/dev/null; then exit 1; fi
+[[ "$(control status)" = 'Agent offline' ]]
+MODE=unavailable
 touch "$idle"
 [[ "$(control monitor)" = "Status unavailable" && ! -e "$idle" ]]
 [[ "$(control status)" = "Status unavailable" ]]
