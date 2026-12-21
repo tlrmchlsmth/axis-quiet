@@ -30,12 +30,12 @@ enum AxisIndicator {
     }
 
     var color: NSColor {
-        // Neutral accents and gray from morhetz/gruvbox.
+        // Palette from morhetz/gruvbox.
         let rgb: Int
         switch self {
         case .stopped: rgb = 0x928374
         case .working, .agent: rgb = 0xd79921
-        case .tunnel: rgb = 0x98971a
+        case .tunnel: rgb = 0x83a598
         case .error: rgb = 0xcc241d
         }
         return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,

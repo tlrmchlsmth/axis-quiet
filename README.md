@@ -84,7 +84,7 @@ the icon for the status text or choose **Refresh Status** for a new reading.
 | Gray ↓ | The VM is stopped. |
 | Amber → | Axis is checking, starting or stopping. |
 | Amber → | The agent is running without a tunnel. Open Axis to check sign-in. |
-| Green ↑ | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
+| Blue-green ↑ | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
 | Red ↓ | The agent is offline or the status check failed. |
 
 The menu checks every 15 seconds with a tunnel, every 5 seconds while
