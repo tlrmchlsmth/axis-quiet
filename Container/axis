@@ -27,6 +27,7 @@ case "$command_name" in
         "$control" activity
         exec podman --connection axis-pod-root exec -i axis-tunnel /usr/bin/socat STDIO TCP:127.0.0.1:22
         ;;
+    idle) exec "$control" idle "$@" ;;
     start) ensure_running; "$control" status ;;
     stop|status) exec "$control" "$command_name" ;;
     login|open) "$control" activity; ensure_running; exec "$dir/axis-viewer" ;;
@@ -102,7 +103,9 @@ case "$command_name" in
         exec /usr/bin/ssh -NT -o ExitOnForwardFailure=yes -D 127.0.0.1:1080 axis-pod
         ;;
     help|-h|--help)
-        echo 'axis [status | start | stop | login | ssh [host ...] | socks]'
+        echo 'axis [status | start | stop | login | ssh [host ...] | socks | idle]'
+        echo 'axis idle [VPN_MINUTES VM_MINUTES | reset] shows or sets total idle limits (default 15 60).'
+        echo 'Use off to disable either limit. The VM limit includes standby time and stops both.'
         echo 'login opens Axis. Use Command-V to paste into the focused field.'
         echo 'ssh uses the alias in AxisVM/ssh-host by default. socks runs in the foreground.'
         ;;

@@ -130,4 +130,50 @@ touch "$HOME/exited"
 touch "$standby" "$HOME/exited"
 control stop
 [[ "$(cat "$HOME/stopped")" = vm && ! -e "$standby" ]]
+# Exercise the installed CLI path, with time and Podman still isolated.
+chmod +x "$dir/control"
+policy() { bash Container/axis idle "$@"; }
+rm "$HOME/stopped" "$HOME/exited"
+defaults=$(policy)
+[[ "$defaults" = *'VPN: 15, VM: 60' ]]
+policy 2 5 >/dev/null
+[[ "$(policy)" = *'VPN: 2, VM: 5' ]]
+for invalid in 0 -1 1.5 06 6 '2+1' 1234567890; do
+    if policy "$invalid" 5 2>/dev/null; then exit 1; fi
+done
+if policy 2 2>/dev/null; then exit 1; fi
+if policy 2 5 extra 2>/dev/null; then exit 1; fi
+[[ "$(policy)" = *'VPN: 2, VM: 5' ]]
+touch "$idle"
+origin=$(stat -f %m "$idle")
+NOW=$((origin + 119))
+[[ "$(control monitor)" = 'Tunnel present' ]]
+NOW=$((origin + 120))
+[[ "$(control monitor)" = Standby ]]
+NOW=$((origin + 299))
+[[ "$(control monitor)" = Standby ]]
+NOW=$((origin + 300))
+[[ "$(control monitor)" = Stopped ]]
+[[ "$(cat "$HOME/stopped")" = $'guest\nvm' ]]
+rm "$HOME/stopped" "$HOME/exited"
+expire
+policy off off >/dev/null
+[[ "$(control monitor)" = 'Tunnel present' && ! -e "$HOME/stopped" ]]
+policy 15 off >/dev/null
+[[ "$(control monitor)" = Standby && "$(control monitor)" = Standby ]]
+[[ "$(cat "$HOME/stopped")" = guest ]]
+policy off 60 >/dev/null
+[[ "$(control monitor)" = Stopped ]]
+for vpn in off 5; do
+    rm "$HOME/stopped" "$HOME/exited"
+    expire
+    policy "$vpn" 5 >/dev/null
+    [[ "$(control monitor)" = Stopped && "$(cat "$HOME/stopped")" = $'guest\nvm' ]]
+done
+rm "$HOME/stopped" "$HOME/exited"
+expire
+echo 'bad input' > "$dir/idle-minutes"
+if control monitor 2>/dev/null; then exit 1; fi
+[[ ! -e "$HOME/stopped" && "$(control status)" = 'Tunnel present' ]]
+[[ "$(policy reset)" = "$defaults" && ! -e "$dir/idle-minutes" ]]
 echo 'Idle shutdown checks passed'
