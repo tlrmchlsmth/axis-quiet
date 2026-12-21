@@ -21,7 +21,17 @@ logged-in user without sudo.
 
 Run `./install.sh` without an RPM to update the Mac menu, viewer and CLI
 for an already provisioned guest. This keeps the existing image, enrollment
-and browser profile. Add `~/.local/bin` to your PATH to use `axis`.
+and browser profile. New guests render at 2560 × 1600 with 2× scaling for
+Retina displays. The viewer also supports older 1280 × 800 guests. To upgrade
+an existing guest display, run the following while the machine is running
+and SSH and SOCKS are idle. Restarting briefly disconnects the VPN.
+
+```sh
+podman --connection axis-pod-root cp Container/axis-session axis-tunnel:/usr/local/bin/axis-session
+podman --connection axis-pod-root restart --time 15 axis-tunnel
+```
+
+Add `~/.local/bin` to your PATH to use `axis`.
 
 ### SSH setup
 
@@ -56,7 +66,11 @@ To use the automatic route by default with `axis ssh`, run
 ## Daily use
 
 The **☭** menu starts at login. The viewer stays out of the Dock and Command-Tab switcher. Choose **Open Axis** or **Start and Open
-Axis** to sign in. Press Command-V in the focused field to paste from the
+Axis** to sign in. The viewer fits the Axis client and shows the full guest
+desktop when a browser or another application window appears. Press
+Command-D to force the full desktop and again to resume automatic sizing.
+A window opened from the menu stays open. An SSH sign-in window closes
+when the requested route becomes available. Press Command-V in the focused field to paste from the
 Mac. Command-W closes the viewer and leaves the session running. When the
 last viewer closes, the guest minimizes the Axis window to reduce idle CPU.
 Opening the viewer restores windows it minimized. Choose
@@ -136,6 +150,6 @@ cluster separately after login. If the agent cannot start, inspect
 logs. Treat any logs collected during authentication as private.
 
 Run `make check` to build both Mac executables and test shell syntax, SSH
-bridging, idle shutdown and both uninstall modes in isolation. With the guest running, use `Container/test-display.sh` for overlapping
+bridging, idle shutdown and both uninstall modes in isolation. With the guest running, use `Container/test-display.sh` for automatic sizing and overlapping
 viewer sessions with simulated windows and `Container/test-paste.sh` for
 Command-V into an isolated GTK password field after building the viewer.

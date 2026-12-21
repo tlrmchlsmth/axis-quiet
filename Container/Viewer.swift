@@ -11,6 +11,7 @@ final class AxisApplication: NSApplication {
         // Accessory apps have no application menu to dispatch these shortcuts.
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command {
             switch event.charactersIgnoringModifiers?.lowercased() {
+            case "d": (delegate as? Viewer)?.toggleDesktop(); return
             case "w": keyWindow?.performClose(nil); return
             case "q": terminate(nil); return
             default: break
@@ -41,12 +42,72 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
     var connected = false
     var closing = false
 
+    // VNC can connect before the guest reports the restored window.
+    // nil means pending, while [] explicitly requests the whole desktop.
+    var crop: [Int]?
+    var forceDesktop = false
+
+    func toggleDesktop() {
+        guard connected, !closing else { return }
+        forceDesktop.toggle()
+        updateLayout()
+    }
+
+    func receiveLayout(_ line: String) {
+        guard !closing, line.hasPrefix("axis-layout ") else { return }
+        let fields = line.split(separator: " ").dropFirst()
+        let values = fields.compactMap { Int($0) }
+        if fields.count == 6, values.count == 6,
+           (values[4] == 1280 && values[5] == 800 || values[4] == 2560 && values[5] == 1600),
+           (0..<values[4]).contains(values[0]), (0..<values[5]).contains(values[1]),
+           (1...(values[4] - values[0])).contains(values[2]), (1...(values[5] - values[1])).contains(values[3]) {
+            crop = values
+        } else {
+            crop = []
+        }
+        if connected { updateLayout() }
+    }
+
+    func updateLayout() {
+        guard let crop else { return }
+        let bounds = forceDesktop ? [] : crop
+        let density: CGFloat = bounds.isEmpty ? 1 : CGFloat(bounds[4]) / 1280
+        let size = bounds.isEmpty ? NSSize(width: 1088, height: 680)
+                                  : NSSize(width: CGFloat(bounds[2]) / density, height: CGFloat(bounds[3]) / density)
+        window.title = forceDesktop ? "Axis Desktop" : "Axis"
+        if let screen = window.screen ?? NSScreen.main {
+            let area = screen.visibleFrame
+            let frame = window.frame
+            let chrome = frame.height - window.contentLayoutRect.height
+            let scale = min(1, area.width / size.width, (area.height - chrome) / size.height)
+            let width = floor(size.width * scale)
+            let height = floor(size.height * scale) + chrome
+            let x = min(max(area.minX, round(frame.midX - width / 2)), area.maxX - width)
+            let y = min(max(area.minY, round(frame.midY - height / 2)), area.maxY - height)
+            window.contentAspectRatio = size
+            window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        }
+        web.callAsyncJavaScript("window.setCrop(bounds.length ? bounds : null)",
+            arguments: ["bounds": bounds], in: nil, in: .page) { result in
+                guard !self.closing else { return }
+                if case .failure = result { self.fail(); return }
+                self.presentWindow()
+            }
+    }
+
+    func presentWindow() {
+        guard !testing, !window.isVisible else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(web)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "axis")
         web = WKWebView(frame: .zero, configuration: config)
-        window = NSWindow(contentRect: NSRect(x: 0,y: 0,width: 1088,height: 680),
+        window = NSWindow(contentRect: NSRect(x: 0,y: 0,width: 327,height: 707),
                             styleMask: [.titled, .closable, .resizable],
                             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -66,11 +127,6 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         let paste = commands.addItem(withTitle: "Paste", action: #selector(pasteFromMac), keyEquivalent: "v")
         paste.target = self
         NSApp.mainMenu = menu
-        if !testing {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(web)
-        }
         let js = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("viewer.js")
         guard let script = try? String(contentsOf: js, encoding: .utf8) else { fail(); return }
         web.loadHTMLString("""
@@ -128,12 +184,20 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/podman")
         process.arguments = ["--connection","axis-pod-root","exec","-i","--user","axis",
                              "-e",testing ? "DISPLAY=:91" : "DISPLAY=:1","axis-tunnel",
-                             "bash","-c",source]
+                             "bash","-c",source,"display-session","--layout"]
         process.standardInput = input
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        let diagnostics = Pipe()
+        process.standardError = diagnostics
         process.terminationHandler = { _ in Task { @MainActor in self.fail() } }
         do { try process.run() } catch { fail(); return }
+        Task {
+            do {
+                for try await line in diagnostics.fileHandleForReading.bytes.lines {
+                    receiveLayout(line)
+                }
+            } catch { receiveLayout("axis-layout desktop") }
+        }
         readChunk()
     }
 
@@ -157,7 +221,16 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         case ":ready": begin()
         case ":connected":
             connected = true
-            window.title = "Axis"
+            if crop != nil {
+                updateLayout()
+            } else {
+                // Keep the viewer usable if layout diagnostics never arrive.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    guard !self.closing, self.crop == nil else { return }
+                    self.crop = []
+                    self.updateLayout()
+                }
+            }
             if testing {
                 DispatchQueue.main.asyncAfter(deadline: .now()+1) {
                     self.board.setString("AxisPasteCheck42", forType: .string)
@@ -184,6 +257,7 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         if closing { return }
         disconnect()
         if testing { fputs("Viewer handshake failed\n", stderr); exit(1) }
+        presentWindow()
         window.title = "Axis disconnected — reopen from the menu"
         web.loadHTMLString("<p>Cannot reach the Axis desktop. Check axis status and reopen this window.</p>", baseURL:nil)
     }
