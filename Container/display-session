@@ -48,13 +48,21 @@ layout() {
 }
 
 watch_layout() {
-    local previous="" current screen
+    local previous="" current screen candidate="" retries=6
     screen=$(xdotool getdisplaygeometry) || screen=""
     while kill -0 "$$" 2>/dev/null; do
         if current=$(layout 2>/dev/null); then
             current="$current $screen"
         else
             current=desktop
+        fi
+        # Openbox animates restored windows from outside the desktop.
+        # Wait for two matching samples before publishing the first frame.
+        if [[ -z "$previous" && "$candidate" != "$current" && $retries -gt 0 ]]; then
+            candidate=$current
+            retries=$((retries - 1))
+            sleep .08
+            continue
         fi
         if [[ "$previous" != "$current" ]]; then
             echo "axis-layout $current"

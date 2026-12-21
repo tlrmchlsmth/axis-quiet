@@ -14,8 +14,15 @@ cat > xdotool <<'MOCK'
 case "$1" in
     getdisplaygeometry) echo "2560 1600" ;;
     getwindowname) echo "Atmos Agent" ;;
-    getwindowgeometry) printf 'X=953\nY=110\nWIDTH=654\nHEIGHT=1414\n' ;;
+    getwindowgeometry)
+        if [[ -e moving ]]; then
+            rm moving
+            printf 'X=1003\nY=457\nWIDTH=654\nHEIGHT=1414\n'
+            exit 0
+        fi
+        printf 'X=953\nY=110\nWIDTH=654\nHEIGHT=1414\n' ;;
     search)
+        if [[ "$3" = --maxdepth && -e restoring ]]; then rm restoring; exit 1; fi
         if [[ "$3" = --maxdepth && -e browser ]]; then echo 43; fi
         if [[ "$2" != --onlyvisible || ! -f minimized ]]; then echo 42; fi ;;
     windowmap) [[ "$2" = 42 ]] && rm minimized ;;
@@ -28,6 +35,7 @@ echo connected
 cat >/dev/null
 MOCK
 chmod +x xdotool socat
+touch restoring moving
 mkfifo input
 exec 3<>input
 bash -c "$1" display-session --layout <input 3>&- >first 2>events &
@@ -43,6 +51,7 @@ expect_layout() {
     exit 1
 }
 expect_layout "953 110 654 1414 2560 1600"
+[[ "$(cat events)" == "axis-layout 953 110 654 1414 2560 1600" ]]
 touch browser
 expect_layout desktop
 rm browser

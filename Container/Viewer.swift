@@ -42,7 +42,9 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
     var connected = false
     var closing = false
 
-    var crop: [Int] = []
+    // VNC can connect before the guest reports the restored window.
+    // nil means pending, while [] explicitly requests the whole desktop.
+    var crop: [Int]?
     var forceDesktop = false
 
     func toggleDesktop() {
@@ -67,6 +69,7 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
     }
 
     func updateLayout() {
+        guard let crop else { return }
         let bounds = forceDesktop ? [] : crop
         let density: CGFloat = bounds.isEmpty ? 1 : CGFloat(bounds[4]) / 1280
         let size = bounds.isEmpty ? NSSize(width: 1088, height: 680)
@@ -85,7 +88,18 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
             window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         }
         web.callAsyncJavaScript("window.setCrop(bounds.length ? bounds : null)",
-            arguments: ["bounds": bounds], in: nil, in: .page) { _ in }
+            arguments: ["bounds": bounds], in: nil, in: .page) { result in
+                guard !self.closing else { return }
+                if case .failure = result { self.fail(); return }
+                self.presentWindow()
+            }
+    }
+
+    func presentWindow() {
+        guard !testing, !window.isVisible else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(web)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -113,11 +127,6 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         let paste = commands.addItem(withTitle: "Paste", action: #selector(pasteFromMac), keyEquivalent: "v")
         paste.target = self
         NSApp.mainMenu = menu
-        if !testing {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(web)
-        }
         let js = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("viewer.js")
         guard let script = try? String(contentsOf: js, encoding: .utf8) else { fail(); return }
         web.loadHTMLString("""
@@ -212,7 +221,16 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         case ":ready": begin()
         case ":connected":
             connected = true
-            updateLayout()
+            if crop != nil {
+                updateLayout()
+            } else {
+                // Keep the viewer usable if layout diagnostics never arrive.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    guard !self.closing, self.crop == nil else { return }
+                    self.crop = []
+                    self.updateLayout()
+                }
+            }
             if testing {
                 DispatchQueue.main.asyncAfter(deadline: .now()+1) {
                     self.board.setString("AxisPasteCheck42", forType: .string)
@@ -239,6 +257,7 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         if closing { return }
         disconnect()
         if testing { fputs("Viewer handshake failed\n", stderr); exit(1) }
+        presentWindow()
         window.title = "Axis disconnected — reopen from the menu"
         web.loadHTMLString("<p>Cannot reach the Axis desktop. Check axis status and reopen this window.</p>", baseURL:nil)
     }
