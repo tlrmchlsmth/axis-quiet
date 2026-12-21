@@ -48,9 +48,14 @@ layout() {
 }
 
 watch_layout() {
-    local previous="" current
+    local previous="" current screen
+    screen=$(xdotool getdisplaygeometry) || screen=""
     while kill -0 "$$" 2>/dev/null; do
-        current=$(layout 2>/dev/null) || current=desktop
+        if current=$(layout 2>/dev/null); then
+            current="$current $screen"
+        else
+            current=desktop
+        fi
         if [[ "$previous" != "$current" ]]; then
             echo "axis-layout $current"
             previous=$current

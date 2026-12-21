@@ -12,8 +12,9 @@ export DISPLAY=":test-$$"
 cat > xdotool <<'MOCK'
 #!/bin/bash
 case "$1" in
+    getdisplaygeometry) echo "2560 1600" ;;
     getwindowname) echo "Atmos Agent" ;;
-    getwindowgeometry) printf 'X=476\nY=55\nWIDTH=327\nHEIGHT=707\n' ;;
+    getwindowgeometry) printf 'X=953\nY=110\nWIDTH=654\nHEIGHT=1414\n' ;;
     search)
         if [[ "$3" = --maxdepth && -e browser ]]; then echo 43; fi
         if [[ "$2" != --onlyvisible || ! -f minimized ]]; then echo 42; fi ;;
@@ -41,11 +42,11 @@ expect_layout() {
     cat events >&2
     exit 1
 }
-expect_layout "476 55 327 707"
+expect_layout "953 110 654 1414 2560 1600"
 touch browser
 expect_layout desktop
 rm browser
-expect_layout "476 55 327 707"
+expect_layout "953 110 654 1414 2560 1600"
 [[ "$(cat first)" == connected ]]
 bash -c "$1" display-session --minimize </dev/null 3>&-
 [[ ! -e minimized ]]

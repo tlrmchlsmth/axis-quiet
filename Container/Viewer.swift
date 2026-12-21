@@ -55,9 +55,10 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
         guard !closing, line.hasPrefix("axis-layout ") else { return }
         let fields = line.split(separator: " ").dropFirst()
         let values = fields.compactMap { Int($0) }
-        if fields.count == 4, values.count == 4,
-           (0..<1280).contains(values[0]), (0..<800).contains(values[1]),
-           (1...1280-values[0]).contains(values[2]), (1...800-values[1]).contains(values[3]) {
+        if fields.count == 6, values.count == 6,
+           (values[4] == 1280 && values[5] == 800 || values[4] == 2560 && values[5] == 1600),
+           (0..<values[4]).contains(values[0]), (0..<values[5]).contains(values[1]),
+           (1...(values[4] - values[0])).contains(values[2]), (1...(values[5] - values[1])).contains(values[3]) {
             crop = values
         } else {
             crop = []
@@ -67,8 +68,9 @@ final class Viewer: NSObject, NSApplicationDelegate, WKScriptMessageHandler, NSW
 
     func updateLayout() {
         let bounds = forceDesktop ? [] : crop
+        let density: CGFloat = bounds.isEmpty ? 1 : CGFloat(bounds[4]) / 1280
         let size = bounds.isEmpty ? NSSize(width: 1088, height: 680)
-                                  : NSSize(width: bounds[2], height: bounds[3])
+                                  : NSSize(width: CGFloat(bounds[2]) / density, height: CGFloat(bounds[3]) / density)
         window.title = forceDesktop ? "Axis Desktop" : "Axis"
         if let screen = window.screen ?? NSScreen.main {
             let area = screen.visibleFrame

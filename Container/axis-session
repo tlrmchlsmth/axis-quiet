@@ -2,7 +2,7 @@
 set -eu
 cd "$HOME"
 mkdir -p "$HOME/.config"
-Xvfb :1 -screen 0 1280x800x24 -nolisten tcp &
+Xvfb :1 -screen 0 2560x1600x24 -nolisten tcp &
 for i in {1..50}; do
     if xwininfo -root >/dev/null 2>&1; then break; fi
     sleep .2
@@ -10,4 +10,6 @@ done
 openbox &
 xdg-mime default org.mozilla.firefox.desktop x-scheme-handler/http x-scheme-handler/https text/html
 xdg-mime default AtmosAgentGUI.desktop x-scheme-handler/axis
+# Render two guest pixels per Mac point for Retina displays.
+export GDK_SCALE=2
 exec /usr/lib/AxisSecurity/atmos-agent

@@ -21,7 +21,17 @@ logged-in user without sudo.
 
 Run `./install.sh` without an RPM to update the Mac menu, viewer and CLI
 for an already provisioned guest. This keeps the existing image, enrollment
-and browser profile. Add `~/.local/bin` to your PATH to use `axis`.
+and browser profile. New guests render at 2560 × 1600 with 2× scaling for
+Retina displays. The viewer also supports older 1280 × 800 guests. To upgrade
+an existing guest display, run the following while the machine is running
+and SSH and SOCKS are idle. Restarting briefly disconnects the VPN.
+
+```sh
+podman --connection axis-pod-root cp Container/axis-session axis-tunnel:/usr/local/bin/axis-session
+podman --connection axis-pod-root restart --time 15 axis-tunnel
+```
+
+Add `~/.local/bin` to your PATH to use `axis`.
 
 ### SSH setup
 
