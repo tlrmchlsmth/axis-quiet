@@ -30,7 +30,7 @@ cat > "$dir/control" <<'MOCK'
 #!/bin/bash
 echo "$1" >> "$HOME/log"
 if [[ "$1" = status ]]; then
-    if [[ -f "$HOME/stopped" ]]; then echo Stopped
+    if [[ -f "$HOME/stopped" ]]; then cat "$HOME/stopped"
     elif [[ -f "$HOME/login" ]]; then echo 'Agent running'
     else echo 'Tunnel present'; fi
 fi
@@ -54,10 +54,13 @@ expected=$(printf '%s\n' '-W 192.0.2.1:22 axis-pod' payload)
 touch "$HOME/ready"
 [[ "$(bridge)" = "$expected" && "$(cat "$HOME/log")" = activity ]]
 [[ "$(echo payload | bash "$HOME/axis" bridge work.example 22)" = "$expected" ]]
-rm "$HOME/ready"
-touch "$HOME/stopped"
-[[ "$(bridge)" = "$expected" ]]
-grep -qx minimize "$HOME/log"
+for state in Stopped Standby; do
+    rm "$HOME/ready"
+    echo "$state" > "$HOME/stopped"
+    : > "$HOME/log"
+    [[ "$(bridge)" = "$expected" ]]
+    grep -qx minimize "$HOME/log"
+done
 rm "$HOME/ready"
 if bridge 2>/dev/null; then exit 1; fi
 if bash "$HOME/axis" bridge -bad 22; then exit 1; fi

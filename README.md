@@ -81,18 +81,54 @@ the icon for the status text or choose **Refresh Status** for a new reading.
 
 | Arrow | Meaning |
 | --- | --- |
-| Gray ↓ | The VM is stopped. |
+| Gray ↓ | The VPN is off. **Standby** keeps the VM running. **Stopped** means the VM is off. |
 | Amber → | Axis is checking, starting or stopping. |
 | Amber → | The agent is running without a tunnel. Open Axis to check sign-in. |
 | Blue-green ↑ | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
 | Red ↓ | The agent is offline or the status check failed. |
 
 The menu checks every 15 seconds with a tunnel, every 5 seconds while
-waiting for one or recovering from an error, and once a minute when stopped.
-It checks for idle shutdown about once a minute. After 15 minutes without an open SSH
-connection, SOCKS proxy or viewer, it shuts down the dedicated VM. Even a
-quiet SSH shell keeps the VM awake. Other workloads inside this dedicated
-machine are outside the idle check. Keep them on a separate machine.
+waiting for one or recovering from an error, and once a minute in standby
+or when stopped. It checks for idle shutdown about once a minute.
+
+### Idle shutdown
+
+By default, the menu uses two deadlines measured from the same idle check.
+
+- After **15 idle minutes**, Axis stops the VPN container. The VM stays in
+  standby so the next automatic SSH connection can skip the VM boot.
+- After **60 idle minutes total**, Axis shuts down the VM to release memory.
+  Choose **Shut Down Axis** or run `axis stop` to do this immediately.
+
+An open SSH connection (even a quiet shell), SOCKS proxy or viewer keeps
+both running. Other workloads inside this dedicated machine are outside
+the idle check. Keep them on a separate machine.
+
+Use `axis idle` to view or change the limits. The first value controls
+the VPN container and the second controls the entire VM. Both are **total
+idle minutes**, so `20 90` gives 70 minutes of standby. Use positive whole
+minutes (up to nine digits, no leading zeros) or `off`. When both are
+enabled, the VM limit must be at least the VPN limit.
+
+| Command | Effect |
+| --- | --- |
+| `axis idle` | Show the current limits without starting Axis. |
+| `axis idle 20 90` | Stop the VPN at 20 minutes and the VM at 90. |
+| `axis idle 15 15` | Shut down both at 15 minutes, skipping standby. |
+| `axis idle 15 off` | Stop the VPN at 15 minutes and keep the VM warm indefinitely. |
+| `axis idle off 60` | Keep the VPN running until the VM shuts down at 60 minutes. |
+| `axis idle off off` | Disable automatic shutdown. Manual shutdown still works. |
+| `axis idle reset` | Restore the 15 and 60 minute defaults. |
+
+Settings persist in `~/Library/Application Support/AxisVM/idle-minutes`
+across restarts and upgrades. The menu applies changes at its next idle
+check, normally within a minute. It counts time already idle, so shortening
+a limit can trigger shutdown at that check. Changing limits does not
+restart a stopped container or VM. Invalid commands leave settings intact.
+If the file is malformed, automatic shutdown pauses until you repair it
+with `axis idle reset` or set new limits.
+
+### Automatic SSH wake-up
 
 Run `ssh work-host` to wake the VM automatically. The menu starts the guest
 independently of the terminal, gives the saved session time to reconnect
