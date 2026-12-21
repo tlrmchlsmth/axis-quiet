@@ -6,7 +6,11 @@ let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathCom
 final class Menu: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var busy = false
+    let badge = StatusBadge()
     var checking = false
+    var generation = 0
+    var nextMonitor = Date.distantPast
+    var timer: Timer?
     var state = "Checking…"
     var message: String?
     var viewer: Process?
@@ -24,7 +28,17 @@ final class Menu: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let icon = NSImage.quietIcon()
         icon.isTemplate = true
-        item.button?.image = icon
+        if let button = item.button {
+            button.image = icon
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(badge)
+            NSLayoutConstraint.activate([
+                badge.widthAnchor.constraint(equalToConstant: 8),
+                badge.heightAnchor.constraint(equalToConstant: 8),
+                badge.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                badge.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -1)
+            ])
+        }
         render()
         let reopen = directory.appendingPathComponent("ReopenViewerOnce")
         if FileManager.default.fileExists(atPath: reopen.path) {
@@ -44,9 +58,6 @@ final class Menu: NSObject, NSApplicationDelegate {
         }
         checkForStart()
         refresh()
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
-            Task { @MainActor in self.refresh() }
-        }
     }
 
     func render() {
@@ -55,7 +66,9 @@ final class Menu: NSObject, NSApplicationDelegate {
             let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             entry.target = self
         }
+        badge.indicator = AxisIndicator(state)
         item.button?.toolTip = "Axis • " + state
+        item.button?.setAccessibilityLabel("Axis, " + state)
         row("Axis • " + state)
         if let message { row(message) }
         menu.addItem(.separator())
@@ -88,17 +101,35 @@ final class Menu: NSObject, NSApplicationDelegate {
 
     @objc func refresh() {
         guard !busy, !checking else { return }
+        timer?.invalidate()
         checking = true
-        let command = viewer == nil && socks == nil ? "monitor" : "status"
-        control(command) { ok, result in
+        let request = generation
+        // Only monitor can shut down the VM. Keep that on its minute cadence.
+        let monitor = viewer == nil && socks == nil && Date() >= nextMonitor
+        if monitor { nextMonitor = Date().addingTimeInterval(60) }
+        control(monitor ? "monitor" : "status") { ok, result in
             self.checking = false
             guard !self.busy else { return }
-            self.state = ok ? result : "Status unavailable"
-            self.render()
+            guard self.generation == request else { self.refresh(); return }
+            let updated = ok && !result.isEmpty ? result : "Status unavailable"
+            if self.state != updated {
+                self.state = updated
+                self.render()
+            }
+            let interval: TimeInterval
+            switch self.badge.indicator {
+            case .stopped: interval = 60
+            case .tunnel: interval = 15
+            default: interval = 5
+            }
+            self.timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { _ in
+                Task { @MainActor in self.refresh() }
+            }
         }
     }
 
     func change(_ command: String) {
+        generation += 1
         busy = true
         message = nil
         state = command == "start" ? "Starting…" : "Stopping…"

@@ -76,7 +76,20 @@ last viewer closes, the guest minimizes the Axis window to reduce idle CPU.
 Opening the viewer restores windows it minimized. Choose
 **Shut Down Axis** to release the guest memory.
 
-The menu checks once a minute. After 15 minutes without an open SSH
+The arrow on the menu bar icon shows the latest guest status. Hover over
+the icon for the status text or choose **Refresh Status** for a new reading.
+
+| Arrow | Meaning |
+| --- | --- |
+| Gray ↓ | The VM is stopped. |
+| Amber → | Axis is checking, starting or stopping. |
+| Amber → | The agent is running without a tunnel. Open Axis to check sign-in. |
+| Blue-green ↑ | The guest reports a VPN tunnel. Service access can still depend on routing and authorization. |
+| Red ↓ | The agent is offline or the status check failed. |
+
+The menu checks every 15 seconds with a tunnel, every 5 seconds while
+waiting for one or recovering from an error, and once a minute when stopped.
+It checks for idle shutdown about once a minute. After 15 minutes without an open SSH
 connection, SOCKS proxy or viewer, it shuts down the dedicated VM. Even a
 quiet SSH shell keeps the VM awake. Other workloads inside this dedicated
 machine are outside the idle check. Keep them on a separate machine.

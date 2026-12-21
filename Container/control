@@ -6,7 +6,19 @@ dir="$HOME/Library/Application Support/AxisVM"
 export CONTAINERS_CONF_OVERRIDE="$dir/containers.conf"
 idle="$dir/idle-since"
 axis_container() { podman --connection axis-pod-root "$@"; }
-running() { [ "$(podman machine inspect axis-pod --format '{{.State}}' 2>/dev/null)" = running ]; }
+machine_state() { podman machine inspect axis-pod --format '{{.State}}' 2>/dev/null; }
+running() { [ "$(machine_state)" = running ]; }
+# A failed probe must not display a stopped badge or count toward idle time.
+check_machine() {
+    case "$(machine_state)" in
+        running) return 0 ;;
+        stopped) state=Stopped ;;
+        starting) state='Starting…' ;;
+        stopping) state='Stopping…' ;;
+        *) state='Status unavailable' ;;
+    esac
+    return 1
+}
 
 # Connections invalidate the idle interval before entering the guest. If a
 # shutdown already won the race, the bridge waits and takes its cold path.
@@ -38,7 +50,7 @@ status() {
 }
 monitor() {
     local snapshot since now
-    if ! running; then rm -f "$idle"; state=Stopped; return; fi
+    if ! check_machine; then rm -f "$idle"; return; fi
     if ! snapshot=$(status); then rm -f "$idle"; state='Agent offline'; return; fi
     state="${snapshot%%$'\n'*}"
     if [[ "$snapshot" == *$'\nbusy' ]]; then rm -f "$idle"; return; fi
@@ -78,7 +90,7 @@ case "$1" in
         if running; then stop; fi
         ;;
     status)
-        if ! running; then echo Stopped
+        if ! check_machine; then echo "$state"
         elif result=$(status); then echo "${result%%$'\n'*}"
         else echo 'Agent offline'; fi
         ;;

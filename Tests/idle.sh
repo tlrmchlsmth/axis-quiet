@@ -12,7 +12,7 @@ cat > "$HOME/podman" <<'MOCK'
 #!/bin/bash
 set -eu
 case "$1 $2" in
-    'machine inspect') echo running ;;
+    'machine inspect') [[ "$MODE" != unavailable ]] || exit 1; echo "${MACHINE:-running}" ;;
     'machine stop') echo vm >> "$HOME/stopped" ;;
     '--connection axis-pod-root')
         case "$3" in
@@ -31,7 +31,14 @@ MOCK
 chmod +x "$HOME/podman"
 control() { bash "$dir/control" "$1"; }
 expire() { touch -t 202001010000 "$idle"; }
-export MODE=idle
+export MODE=unavailable
+touch "$idle"
+[[ "$(control monitor)" = "Status unavailable" && ! -e "$idle" ]]
+[[ "$(control status)" = "Status unavailable" ]]
+MODE=idle
+[[ "$(MACHINE=stopped control status)" = Stopped ]]
+[[ "$(MACHINE=starting control status)" = 'Starting…' ]]
+[[ "$(MACHINE=stopping control status)" = 'Stopping…' ]]
 [[ "$(control monitor)" = 'Tunnel present' && -f "$idle" ]]
 control monitor >/dev/null
 [[ ! -e "$HOME/stopped" ]]
